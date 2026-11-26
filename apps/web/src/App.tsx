@@ -24,6 +24,7 @@ import { Settings } from './components/Settings'
 import { ServiceError } from './components/ServiceError'
 import { SignIn } from './components/SignIn'
 import { TeamMembers } from './components/TeamMembers'
+import { MyTeam, Teams } from './components/Teams'
 import { TestSuiteResults } from './components/TestSuiteResults'
 import { type TestingModule, WorkspaceSelection } from './components/WorkspaceSelection'
 import { AccessibilityModule } from './components/accessibility/AccessibilityModule'
@@ -34,6 +35,7 @@ import { AppShell, type AppShellTab, type ShellRoute } from './components/shell/
 import { hasSignedInHint, setSignedInHint } from './signedInHint'
 import { PAGE_META, SITE_NAME } from './site'
 import { PermissionsProvider } from './PermissionsContext'
+import { WorkspaceProvider } from './WorkspaceContext'
 
 // Vantage V2 redesign: AppShell (left sidebar + topbar) wraps every
 // signed-in view. Views that used to be separate Stepper-gated wizard
@@ -52,6 +54,8 @@ const SHELL_ROUTE_FOR_VIEW: Partial<Record<View, ShellRoute>> = {
   app: 'app',
   settings: 'settings',
   team: 'team',
+  teams: 'teams',
+  myteam: 'myteam',
   activity: 'activity',
 }
 const SHELL_CRUMB_FOR_VIEW: Partial<Record<View, string>> = {
@@ -59,7 +63,9 @@ const SHELL_CRUMB_FOR_VIEW: Partial<Record<View, string>> = {
   home: 'Applications',
   'connect-app': 'Add application',
   settings: 'Settings',
-  team: 'Team members',
+  team: 'Users',
+  teams: 'Teams',
+  myteam: 'My team',
   activity: 'Activity',
 }
 
@@ -127,7 +133,7 @@ function locationFromUrl(): AppLocation | null {
 
 type AppTab = 'journeys' | 'explorer' | 'scenarios' | 'record' | 'suites' | WorkspaceTab
 
-type View = 'overview' | 'home' | 'connect-app' | 'app' | 'settings' | 'team' | 'activity'
+type View = 'overview' | 'home' | 'connect-app' | 'app' | 'settings' | 'team' | 'teams' | 'myteam' | 'activity'
 
 function App() {
   const [user, setUser] = useState<UserRead | null | undefined>(undefined)
@@ -181,6 +187,8 @@ function App() {
   const [globalLoading, setGlobalLoading] = useState<string | null>(null)
   const [errorToast, setErrorToast] = useState<string | null>(null)
   const [successToast, setSuccessToast] = useState<string | null>(null)
+  // Switching workspace, a role that changed, being removed from a team.
+  const [workspaceToast, setWorkspaceToast] = useState<string | null>(null)
 
   // Which per-application tab is active — freely clickable via AppShell's
   // sidebar, no more furthestCount/Stepper gating (the tabs each handle
@@ -204,6 +212,10 @@ function App() {
   useEffect(() => {
     setHighlightScenarioId(null)
   }, [application?.id])
+  // Activity is for super admins only: a role that changed mid-session leaves it.
+  useEffect(() => {
+    if (view === 'activity' && user && user.role !== 'super_admin') setView('overview')
+  }, [view, user])
   // An application added without discovery has no Journeys/Scenarios tabs —
   // any path that still points at one (stale tab state, a fallback) lands on
   // Test cases instead of a screen that no longer exists for it.
@@ -310,16 +322,15 @@ function App() {
   useEffect(() => {
     if (!user || !pendingLocation) return
     const loc = pendingLocation
-    const isAdmin = user.role === 'admin'
-    const isViewer = user.role === 'viewer'
+    const isAdmin = user.role === 'super_admin'
     setTestingModule(loc.module)
     if (loc.module !== 'functional') {
       setPendingLocation(null)
       return
     }
     if ('view' in loc) {
-      // Pages this role doesn't have fall back to Overview.
-      const allowed = !(((loc.view === 'team' || loc.view === 'activity') && !isAdmin) || (isViewer && (loc.view === 'settings' || loc.view === 'connect-app')))
+      // Pages this role doesn't have fall back to Overview (super admin only, as in the sidebar).
+      const allowed = !((loc.view === 'team' || loc.view === 'teams' || loc.view === 'activity') && !isAdmin)
       setView(allowed ? loc.view : 'overview')
       setPendingLocation(null)
       return
@@ -327,7 +338,9 @@ function App() {
     api
       .getApplication(loc.applicationId)
       .then((app) => {
-        const tab = !APP_TAB_KEYS.includes(loc.tab) || (isViewer && (loc.tab === 'record' || loc.tab === 'export'))
+        // A viewer of this application has no Record or Export tab.
+        const viewerOfApp = app.my_role === 'viewer'
+        const tab = !APP_TAB_KEYS.includes(loc.tab) || (viewerOfApp && (loc.tab === 'record' || loc.tab === 'export'))
           ? 'overview'
           : app.discovery_engine === 'explorer' && (loc.tab === 'journeys' || loc.tab === 'scenarios')
             ? 'explorer'
@@ -427,11 +440,14 @@ function App() {
   }
   if (testingModule === 'accessibility') {
     return (
-      <>
+      // The same workspaces as Functional Testing: the account menu switches
+      // between them, and switching remounts the module so its lists reload.
+      <WorkspaceProvider notify={setWorkspaceToast} onSwitched={() => {}}>
         <AccessibilityModule user={user} onSelectModule={setTestingModule} onLogout={handleLogout} />
         {globalLoading && <GlobalLoadingOverlay message={globalLoading} />}
         {errorToast && <Toast message={errorToast} kind="error" onDismiss={() => setErrorToast(null)} />}
-      </>
+        {workspaceToast && <Toast message={workspaceToast} kind="info" onDismiss={() => setWorkspaceToast(null)} />}
+      </WorkspaceProvider>
     )
   }
 
@@ -564,7 +580,9 @@ function App() {
   // whole time a user sits on Journeys/Scenarios.
   // A viewer has no Record and play (it creates test cases) and no Download
   // project (the API refuses them the export).
-  const isViewer = user.role === 'viewer'
+  const isViewer = application?.my_role === 'viewer'
+  // Application settings (environments, sign-in, generation) are for application admins.
+  const isAppAdmin = application?.my_role === 'app_admin'
   // Explorer's output *is* the scenarios (its own Scenarios tab), so an
   // Explorer app has no separate Journeys / Scenarios pages. Their rows
   // still exist underneath: test generation reads them.
@@ -572,13 +590,15 @@ function App() {
   const mergedAppTabs: AppShellTab[] = application
     ? [
         ...WORKSPACE_TABS,
-        // Explorer *is* discovery: an app added without discovery has neither.
-        ...(discoveryTabsVisible
-          ? [...(byExplorer ? [] : [JOURNEYS_TAB]), EXPLORER_TAB, ...(byExplorer ? [] : [SCENARIOS_TAB])]
-          : []),
+        // Explorer stays reachable with discovery off: "Author a test case" runs
+        // on it and asks its questions there. Journeys/Scenarios need discovery.
+        ...(discoveryTabsVisible && !byExplorer ? [JOURNEYS_TAB] : []),
+        EXPLORER_TAB,
+        ...(discoveryTabsVisible && !byExplorer ? [SCENARIOS_TAB] : []),
         SUITES_TAB,
         RECORD_TAB,
       ].filter((t) => !isViewer || (t.key !== 'record' && t.key !== 'export'))
+        .filter((t) => isAppAdmin || t.key !== 'settings')
         .sort((a, b) => TAB_ORDER.indexOf(a.key) - TAB_ORDER.indexOf(b.key))
         .map((t) => ({ key: t.key, label: t.label, icon: t.icon, badge: (t as { badge?: string }).badge }))
     : []
@@ -692,12 +712,22 @@ function App() {
       )}
       {view === 'settings' && user && <Settings user={user} onCancel={() => setView(previousView)} />}
       {view === 'team' && user && <TeamMembers user={user} />}
-      {view === 'activity' && user && <Activity user={user} onOpen={openActivityItem} onBack={() => setView('overview')} />}
+      {view === 'teams' && user?.role === 'super_admin' && <Teams />}
+      {view === 'myteam' && user && <MyTeam />}
+      {view === 'activity' && user?.role === 'super_admin' && <Activity user={user} onOpen={openActivityItem} onBack={() => setView('overview')} />}
     </>
   )
 
   return (
-    <PermissionsProvider value={user.role}>
+    <PermissionsProvider value={application && view === 'app' ? (application.my_role ?? null) : null}>
+      <WorkspaceProvider
+        notify={setWorkspaceToast}
+        onSwitched={() => {
+          // The open application and page belong to the workspace just left.
+          setApplication(null)
+          setView('home')
+        }}
+      >
       <AppShell
         user={user}
         route={shellRoute ?? 'apps'}
@@ -714,6 +744,8 @@ function App() {
           setView('settings')
         }}
         onGoTeam={() => setView('team')}
+        onGoTeams={() => setView('teams')}
+        onGoMyTeam={() => setView('myteam')}
         onGoActivity={() => setView('activity')}
         onLogout={handleLogout}
         onSwitchModule={setTestingModule}
@@ -725,6 +757,7 @@ function App() {
                 activeTab: appTab,
                 onSelectTab: selectAppTab,
                 onExit: () => setView('home'),
+                myRole: application.my_role ?? null,
               }
             : undefined
         }
@@ -739,7 +772,10 @@ function App() {
         <Toast message={successToast} kind="success" onDismiss={() => setSuccessToast(null)} />
       )}
 
+      {workspaceToast && <Toast message={workspaceToast} kind="info" onDismiss={() => setWorkspaceToast(null)} />}
+
       {globalLoading && <GlobalLoadingOverlay message={globalLoading} />}
+      </WorkspaceProvider>
     </PermissionsProvider>
   )
 }

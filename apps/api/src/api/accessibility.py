@@ -6,27 +6,64 @@ Saving an accessibility application only stores it: no Explorer/discovery
 run, no schedules and no scan is started, and nothing is written to the
 Activity feed (which stays Functional Testing's).
 
-ponytail: create and list only — no edit or delete endpoints yet, and no
-Activity entry. Add PATCH/DELETE (soft delete via `deleted_at`, plus Vault
-cleanup) when the Applications list gets row actions, and an Activity entry
-once the Activity feed can tell the two modules apart.
+Access is Functional Testing's team model (`api.accessibility_access`): a new
+application lands in the active workspace (`X-Team-Id`) with its adder as the
+locked app admin, the list shows only what the caller may see, and app admins
+share it from Manage access — the same payloads, responses and rules as
+`api.application_access`, under `/accessibility/applications/{id}/access`.
+
+ponytail: create, list and sharing only — no edit or delete endpoints yet, and
+no Activity entry (sharing included). Add PATCH/DELETE (soft delete via
+`deleted_at`, plus Vault cleanup) when the Applications list gets more row
+actions, and Activity entries once the Activity feed can tell the two modules
+apart.
 """
 
 import json
 import logging
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 import httpx
-from domain import AccessibilityApplication
-from fastapi import APIRouter
+from domain import (
+    APP_ADMIN_ROLE,
+    AccessibilityApplication,
+    AccessibilityApplicationMember,
+    PlatformUser,
+    TeamMember,
+)
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 from secrets_client import SecretRef, VaultSecretsClient
-from sqlmodel import col, select
+from sqlalchemy import or_
+from sqlmodel import Session, col, select
 
+from api.access import ActiveWorkspaceDep, default_team_id
+from api.accessibility_access import (
+    accessibility_access_summary,
+    accessibility_application_role,
+    accessibility_visibility_clause,
+    accessibility_workspace_clause,
+    add_accessibility_application_admin,
+    require_accessibility_application,
+)
+
+# Functional Testing's sharing contract and rules, reused unchanged: these
+# helpers only read `organization_id`, `team_id` and `created_by_id`, which an
+# accessibility application has too.
+from api.application_access import (
+    CANDIDATE_LIMIT,
+    AccessEntryRead,
+    AccessGrantPayload,
+    AccessRolePayload,
+    CandidateRead,
+    _full_access_ids,
+    _target,
+    _team_admin_ids,
+)
 from api.approved_domains import require_approved_domain
-from api.auth import CurrentOrgIdDep, NotViewerDep, SessionDep
+from api.auth import CurrentOrgIdDep, CurrentUserDep, SessionDep
 
 logger = logging.getLogger(__name__)
 
@@ -148,9 +185,20 @@ class AccessibilityApplicationRead(BaseModel):
     country: str
     standards: list[str]
     created_at: datetime
+    # Same access fields as Functional Testing's `ApplicationRead`.
+    my_role: str | None = None
+    added_by_name: str | None = None
+    added_by_me: bool = False
+    shared_with_me: bool = False
+    shared_with_count: int = 0
 
 
-def _to_read(row: AccessibilityApplication) -> AccessibilityApplicationRead:
+def _to_read(
+    session: Session, user: PlatformUser, row: AccessibilityApplication
+) -> AccessibilityApplicationRead:
+    added_by_me, shared_with_me, shared_with_count = accessibility_access_summary(
+        session, user, row
+    )
     return AccessibilityApplicationRead(
         id=row.external_id,
         name=row.name,
@@ -161,22 +209,32 @@ def _to_read(row: AccessibilityApplication) -> AccessibilityApplicationRead:
         country=row.country,
         standards=list(row.standards),
         created_at=row.created_at,
+        my_role=accessibility_application_role(session, user, row),
+        added_by_name=row.created_by_name,
+        added_by_me=added_by_me,
+        shared_with_me=shared_with_me,
+        shared_with_count=shared_with_count,
     )
 
 
 @router.get("/applications", response_model=list[AccessibilityApplicationRead])
 def list_accessibility_applications(
-    session: SessionDep, organization_id: CurrentOrgIdDep
+    session: SessionDep,
+    organization_id: CurrentOrgIdDep,
+    user: CurrentUserDep,
+    workspace: ActiveWorkspaceDep,
 ) -> list[AccessibilityApplicationRead]:
     rows = session.exec(
         select(AccessibilityApplication)
         .where(
             AccessibilityApplication.organization_id == organization_id,
             col(AccessibilityApplication.deleted_at).is_(None),
+            accessibility_visibility_clause(user),
+            accessibility_workspace_clause(workspace),
         )
         .order_by(col(AccessibilityApplication.created_at).desc())
     ).all()
-    return [_to_read(row) for row in rows]
+    return [_to_read(session, user, row) for row in rows]
 
 
 @router.post("/applications", response_model=AccessibilityApplicationRead, status_code=201)
@@ -184,7 +242,8 @@ async def create_accessibility_application(
     payload: AccessibilityApplicationCreate,
     session: SessionDep,
     organization_id: CurrentOrgIdDep,
-    user: NotViewerDep,
+    user: CurrentUserDep,
+    workspace: ActiveWorkspaceDep,
 ) -> AccessibilityApplicationRead:
     require_approved_domain(session, organization_id, payload.url)
     async with httpx.AsyncClient(follow_redirects=True, timeout=5.0) as client:
@@ -200,6 +259,14 @@ async def create_accessibility_application(
 
     row = AccessibilityApplication(
         organization_id=organization_id,
+        # Same rule as Functional Testing's create_application: the active
+        # workspace decides; without one (an older client) the Default team, or
+        # personal for someone outside it.
+        team_id=(
+            default_team_id(session, user)
+            if workspace is None
+            else (None if workspace.team is None else workspace.team.id)
+        ),
         name=payload.name,
         url=payload.url,
         login_url=payload.login_url,
@@ -208,10 +275,11 @@ async def create_accessibility_application(
         secret_ref=secret_ref.path if secret_ref else None,
         country=payload.country,
         standards=payload.standards,
-        created_by=user.id,
     )
     try:
         session.add(row)
+        session.flush()
+        add_accessibility_application_admin(session, row, user)
         session.commit()
     except Exception:
         session.rollback()
@@ -225,4 +293,210 @@ async def create_accessibility_application(
                 )
         raise
     session.refresh(row)
-    return _to_read(row)
+    return _to_read(session, user, row)
+
+
+# --- Manage access -----------------------------------------------------------
+# `api.application_access`'s routes for the Accessibility module's own grants:
+# same payloads, responses, status codes and messages.
+
+
+def _managed_accessibility_application(
+    session: Session, organization_id: uuid.UUID, external_id: uuid.UUID
+) -> AccessibilityApplication:
+    application = session.exec(
+        select(AccessibilityApplication).where(
+            AccessibilityApplication.external_id == external_id,
+            AccessibilityApplication.organization_id == organization_id,
+            col(AccessibilityApplication.deleted_at).is_(None),
+        )
+    ).first()
+    found, _ = require_accessibility_application(
+        session, application, organization_id, "application not found", APP_ADMIN_ROLE
+    )
+    return found
+
+
+def _grant(
+    session: Session, application: AccessibilityApplication, user_id: uuid.UUID
+) -> AccessibilityApplicationMember | None:
+    return session.exec(
+        select(AccessibilityApplicationMember).where(
+            AccessibilityApplicationMember.application_id == application.id,
+            AccessibilityApplicationMember.user_id == user_id,
+        )
+    ).first()
+
+
+@router.get("/applications/{external_id}/access", response_model=list[AccessEntryRead])
+def list_accessibility_access(
+    external_id: uuid.UUID,
+    session: SessionDep,
+    organization_id: CurrentOrgIdDep,
+    user: CurrentUserDep,
+) -> list[AccessEntryRead]:
+    application = _managed_accessibility_application(session, organization_id, external_id)
+    team_admins = _team_admin_ids(session, application)  # type: ignore[arg-type]
+    rows = session.exec(
+        select(AccessibilityApplicationMember, PlatformUser)
+        .join(PlatformUser, col(PlatformUser.id) == col(AccessibilityApplicationMember.user_id))
+        .where(AccessibilityApplicationMember.application_id == application.id)
+    ).all()
+    locked: list[AccessEntryRead] = []
+    shared: list[AccessEntryRead] = []
+    seen: set[uuid.UUID] = set()
+    for grant, person in rows:
+        seen.add(person.id)
+        if person.id == application.created_by_id:
+            locked.append(
+                AccessEntryRead(
+                    name=person.name,
+                    email=person.email,
+                    role=APP_ADMIN_ROLE,
+                    locked=True,
+                    reason="Added by",
+                )
+            )
+        elif person.id in team_admins:
+            locked.append(
+                AccessEntryRead(
+                    name=person.name,
+                    email=person.email,
+                    role=APP_ADMIN_ROLE,
+                    locked=True,
+                    reason="Team Admin",
+                )
+            )
+        else:
+            shared.append(
+                AccessEntryRead(name=person.name, email=person.email, role=grant.role, locked=False)
+            )
+    # Team admins hold admin without a grant row.
+    for person in session.exec(
+        select(PlatformUser).where(col(PlatformUser.id).in_(team_admins - seen))
+    ).all():
+        locked.append(
+            AccessEntryRead(
+                name=person.name,
+                email=person.email,
+                role=APP_ADMIN_ROLE,
+                locked=True,
+                reason="Team Admin",
+            )
+        )
+    locked.sort(key=lambda e: (e.reason != "Added by", e.name.lower()))
+    shared.sort(key=lambda e: e.name.lower())
+    return locked + shared
+
+
+@router.get("/applications/{external_id}/access/candidates", response_model=list[CandidateRead])
+def list_accessibility_access_candidates(
+    external_id: uuid.UUID,
+    session: SessionDep,
+    organization_id: CurrentOrgIdDep,
+    user: CurrentUserDep,
+    q: Annotated[str, Query(min_length=1, max_length=100)],
+) -> list[CandidateRead]:
+    """Type-ahead for the share box: people who could be given access and don't
+    have it yet. Name and email only."""
+    application = _managed_accessibility_application(session, organization_id, external_id)
+    granted = session.exec(
+        select(AccessibilityApplicationMember.user_id).where(
+            AccessibilityApplicationMember.application_id == application.id
+        )
+    ).all()
+    have = _full_access_ids(session, application) | set(granted)  # type: ignore[arg-type]
+    pattern = f"%{q.strip()}%"
+    stmt = select(PlatformUser).where(
+        PlatformUser.organization_id == application.organization_id,
+        or_(col(PlatformUser.name).ilike(pattern), col(PlatformUser.email).ilike(pattern)),
+    )
+    if application.team_id is not None:
+        stmt = stmt.join(
+            TeamMember,
+            (TeamMember.user_id == PlatformUser.id) & (TeamMember.team_id == application.team_id),  # type: ignore[arg-type]
+        )
+    people = session.exec(stmt.order_by(PlatformUser.name)).all()
+    return [CandidateRead(name=p.name, email=p.email) for p in people if p.id not in have][
+        :CANDIDATE_LIMIT
+    ]
+
+
+@router.post("/applications/{external_id}/access", response_model=AccessEntryRead, status_code=201)
+def share_accessibility_application(
+    external_id: uuid.UUID,
+    payload: AccessGrantPayload,
+    session: SessionDep,
+    organization_id: CurrentOrgIdDep,
+    user: CurrentUserDep,
+) -> AccessEntryRead:
+    application = _managed_accessibility_application(session, organization_id, external_id)
+    person = _target(session, application, payload.email)  # type: ignore[arg-type]
+    if person.id in _full_access_ids(session, application):  # type: ignore[arg-type]
+        raise HTTPException(
+            status_code=409, detail="This person already has full access to the application."
+        )
+    if _grant(session, application, person.id) is not None:
+        raise HTTPException(
+            status_code=409, detail="This person already has access. Change their role instead."
+        )
+    session.add(
+        AccessibilityApplicationMember(
+            application_id=application.id,
+            user_id=person.id,
+            role=payload.role,
+            granted_by_id=user.id,
+        )
+    )
+    session.commit()
+    return AccessEntryRead(name=person.name, email=person.email, role=payload.role, locked=False)
+
+
+def _editable_grant(
+    session: Session, application: AccessibilityApplication, email: str
+) -> tuple[PlatformUser, AccessibilityApplicationMember]:
+    person = session.exec(
+        select(PlatformUser).where(
+            PlatformUser.email == email, PlatformUser.organization_id == application.organization_id
+        )
+    ).first()
+    grant = _grant(session, application, person.id) if person is not None else None
+    if person is None or grant is None:
+        raise HTTPException(status_code=404, detail="person not found")
+    if person.id in _full_access_ids(session, application):  # type: ignore[arg-type]
+        raise HTTPException(
+            status_code=409, detail="This person's full access can't be changed here."
+        )
+    return person, grant
+
+
+@router.patch("/applications/{external_id}/access/{email}", response_model=AccessEntryRead)
+def change_accessibility_access_role(
+    external_id: uuid.UUID,
+    email: str,
+    payload: AccessRolePayload,
+    session: SessionDep,
+    organization_id: CurrentOrgIdDep,
+    user: CurrentUserDep,
+) -> AccessEntryRead:
+    application = _managed_accessibility_application(session, organization_id, external_id)
+    person, grant = _editable_grant(session, application, email)
+    if grant.role != payload.role:
+        grant.role = payload.role
+        session.add(grant)
+        session.commit()
+    return AccessEntryRead(name=person.name, email=person.email, role=grant.role, locked=False)
+
+
+@router.delete("/applications/{external_id}/access/{email}", status_code=204)
+def remove_accessibility_access(
+    external_id: uuid.UUID,
+    email: str,
+    session: SessionDep,
+    organization_id: CurrentOrgIdDep,
+    user: CurrentUserDep,
+) -> None:
+    application = _managed_accessibility_application(session, organization_id, external_id)
+    _, grant = _editable_grant(session, application, email)
+    session.delete(grant)
+    session.commit()

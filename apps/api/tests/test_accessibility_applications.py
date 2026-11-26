@@ -62,7 +62,7 @@ def _accessibility_domains_approved(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def _signed_in_client(org_name: str, role: str = "admin") -> TestClient:
+def _signed_in_client(org_name: str, role: str = "super_admin") -> TestClient:
     init_db()
     email = f"user-{uuid.uuid4()}@example.com"
     seed(email=email, password="pw", org_name=org_name, name="Tester", role=role)
@@ -191,18 +191,16 @@ def test_unreachable_url_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
     assert client.get("/accessibility/applications").json() == []
 
 
-@pytest.mark.parametrize("role", ["admin", "member"])
-def test_admins_and_members_can_create(role: str) -> None:
+@pytest.mark.parametrize("role", ["super_admin", "standard_user"])
+def test_super_admins_and_standard_users_can_create(role: str) -> None:
+    # Same as Functional Testing: anyone signed in can add an application.
     client = _signed_in_client(_org(), role=role)
 
-    assert client.post("/accessibility/applications", json=_payload()).status_code == 201
+    created = client.post("/accessibility/applications", json=_payload())
 
-
-def test_viewer_cannot_create_but_can_list() -> None:
-    client = _signed_in_client(_org(), role="viewer")
-
-    assert client.post("/accessibility/applications", json=_payload()).status_code == 403
-    assert client.get("/accessibility/applications").status_code == 200
+    assert created.status_code == 201
+    assert created.json()["my_role"] == "app_admin"
+    assert created.json()["added_by_me"] is True
 
 
 def test_signed_out_is_rejected() -> None:

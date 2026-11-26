@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, type AccessibilityApplicationRead, type UserRead } from '../../api'
 import { AccessibilityModule } from './AccessibilityModule'
 
-const USER = { name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' } as UserRead
+const USER = { name: 'Ada Lovelace', email: 'ada@example.com', role: 'super_admin' } as UserRead
 
 const APP: AccessibilityApplicationRead = {
   id: 'a11y-1',
@@ -15,6 +15,11 @@ const APP: AccessibilityApplicationRead = {
   country: 'US',
   standards: ['wcag22', 's508'],
   created_at: '2026-11-23T10:00:00Z',
+  my_role: 'app_admin',
+  added_by_name: 'Ada Lovelace',
+  added_by_me: true,
+  shared_with_me: false,
+  shared_with_count: 0,
 }
 
 beforeEach(() => {
@@ -115,14 +120,36 @@ describe('AccessibilityModule', () => {
     expect(await screen.findByRole('heading', { name: 'Applications' })).toBeInTheDocument()
   })
 
-  it('hides every Add application action from a viewer', async () => {
+  it('a standard user can add an application, as in Functional Testing', async () => {
     window.history.replaceState({}, '', '/accessibility/applications/new')
-    renderModule({ ...USER, role: 'viewer' })
-    // The form URL falls back to the list for a viewer.
-    expect(await screen.findByText('No applications yet')).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Add Application' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Add application' })).not.toBeInTheDocument()
+    renderModule({ ...USER, role: 'standard_user' })
+    expect(await screen.findByRole('heading', { name: 'Add Application' })).toBeInTheDocument()
     await waitFor(() => expect(api.listAccessibilityApplications).toHaveBeenCalled())
+  })
+
+  it("an application's admin opens Manage access on this module's own access routes", async () => {
+    vi.mocked(api.listAccessibilityApplications).mockResolvedValue([APP])
+    const listAccessibilityAccess = vi.spyOn(api, 'listAccessibilityAccess').mockResolvedValue([
+      { name: 'Ada Lovelace', email: 'ada@example.com', role: 'app_admin', locked: true, reason: 'Added by' },
+    ])
+    const listAccess = vi.spyOn(api, 'listAccess')
+    window.history.replaceState({}, '', '/accessibility/applications')
+    renderModule()
+    expect(await screen.findByText('Added by you')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'More options for Claims Portal' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Manage access' }))
+    await waitFor(() => expect(listAccessibilityAccess).toHaveBeenCalledWith('a11y-1'))
+    expect(listAccess).not.toHaveBeenCalled()
+  })
+
+  it('people without admin rights on an application get no row menu', async () => {
+    vi.mocked(api.listAccessibilityApplications).mockResolvedValue([
+      { ...APP, my_role: 'viewer', added_by_me: false, shared_with_me: true },
+    ])
+    window.history.replaceState({}, '', '/accessibility/applications')
+    renderModule({ ...USER, role: 'standard_user' })
+    expect(await screen.findByText('Shared with you by Ada Lovelace')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /More options/ })).not.toBeInTheDocument()
   })
 
   it('module menu switches to Functional Testing or back to all modules', () => {

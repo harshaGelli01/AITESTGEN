@@ -10,6 +10,11 @@ Same id convention as `Application`: `id` (UUIDv7) never leaves the backend,
 `external_id` (UUIDv4) is the only id in API responses. `secret_ref` is the
 opaque Vault reference, never the credential — and is `None` when the app has
 no sign-in, since no secret is created for it then.
+
+Access follows Functional Testing's team model one-for-one (team or personal
+workspace, the adder as locked app admin, viewer/contributor/app_admin grants),
+but through its own `AccessibilityApplicationMember` table, so neither module's
+grants can reach the other's applications.
 """
 
 import uuid
@@ -57,9 +62,23 @@ class AccessibilityApplication(SQLModel, table=True):
     country: str = Field(sa_column=Column(String(2), nullable=False))
     # Stable standard ids (e.g. "wcag22", "s508"), validated by the API.
     standards: list[str] = Field(sa_column=Column(JSONB, nullable=False))
-    created_by: uuid.UUID = Field(
-        sa_column=Column(PGUUID(as_uuid=True), ForeignKey("platform_user.id"), nullable=False),
+    # Team workspaces, exactly as on `Application`: `team_id` None = the adder's
+    # personal workspace. Who can see it and as what role is
+    # `AccessibilityApplicationMember` plus the team/super admin rules
+    # (`api.accessibility_access`).
+    team_id: uuid.UUID | None = Field(
+        default=None,
+        sa_column=Column(PGUUID(as_uuid=True), ForeignKey("team.id"), nullable=True, index=True),
     )
+    # Who added it. SET NULL if the user is later deleted; the name snapshot
+    # keeps the "Added by" label (same as `Application.created_by_id`).
+    created_by_id: uuid.UUID | None = Field(
+        default=None,
+        sa_column=Column(
+            PGUUID(as_uuid=True), ForeignKey("platform_user.id", ondelete="SET NULL"), nullable=True
+        ),
+    )
+    created_by_name: str | None = Field(default=None)
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(UTC),
         sa_column=Column(DateTime(timezone=True), nullable=False),

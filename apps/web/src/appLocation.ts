@@ -3,13 +3,13 @@
 //
 //   /modules                      Workspace Selection (module picker)
 //   /accessibility/:page          Accessibility Testing (AccessibilityModule owns :page)
-//   /overview, /applications, /applications/new, /settings, /team, /activity
+//   /overview, /applications, /applications/new, /settings, /team, /teams, /my-team, /activity
 //   /applications/:appId/:tab     Functional Testing, inside one application
 //
 // The run/report deep links (allureReportRoute.ts) are separate and win
 // over these: `/applications/:id/test-runs/...` never parses here.
 
-export type FunctionalView = 'overview' | 'home' | 'connect-app' | 'settings' | 'team' | 'activity'
+export type FunctionalView = 'overview' | 'home' | 'connect-app' | 'settings' | 'team' | 'teams' | 'myteam' | 'activity'
 
 export type AppLocation =
   | { module: 'picker' }
@@ -23,6 +23,8 @@ const VIEW_PATHS: Record<FunctionalView, string> = {
   'connect-app': '/applications/new',
   settings: '/settings',
   team: '/team',
+  teams: '/teams',
+  myteam: '/my-team',
   activity: '/activity',
 }
 

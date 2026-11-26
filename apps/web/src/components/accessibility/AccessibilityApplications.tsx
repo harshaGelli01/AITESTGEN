@@ -1,7 +1,10 @@
+import { useRef, useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faLayerGroup, faPlus, faRotateRight } from '@fortawesome/free-solid-svg-icons'
+import { faEllipsisVertical, faLayerGroup, faPlus, faRotateRight } from '@fortawesome/free-solid-svg-icons'
 import type { AccessibilityApplicationRead } from '../../api'
+import { AnchoredMenu } from '../AnchoredMenu'
 import { BouncingDots } from '../LoadingDots'
+import { ManageAccessDialog } from '../ManageAccessDialog'
 import { COUNTRIES, STANDARD_BY_ID } from './standards'
 
 // Accessibility Testing's Applications page: the module's own applications
@@ -16,7 +19,64 @@ const panel: React.CSSProperties = {
   boxShadow: '0 1px 2px rgba(22,26,38,0.05)',
 }
 const colHead: React.CSSProperties = { fontSize: 10.5, fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--fg-4)' }
-const COLUMNS = 'minmax(0, 2.2fr) minmax(0, 0.9fr) minmax(0, 1.1fr) minmax(0, 2fr) minmax(0, 0.9fr)'
+const COLUMNS = 'minmax(0, 2.2fr) minmax(0, 0.9fr) minmax(0, 1.1fr) minmax(0, 2fr) minmax(0, 0.9fr) 28px'
+
+// Who added it, or that it was shared with you — the same wording as
+// Functional Testing's Applications list.
+function provenance(a: AccessibilityApplicationRead): string | null {
+  if (a.added_by_me) return 'Added by you'
+  if (a.shared_with_me) return a.added_by_name ? `Shared with you by ${a.added_by_name}` : 'Shared with you'
+  return a.added_by_name ? `Added by ${a.added_by_name}` : null
+}
+
+// ⋮ menu for the application's admins: Manage access (Functional Testing's
+// dialog, on this module's own access routes).
+function RowMenu({ app, onChanged }: { app: AccessibilityApplicationRead; onChanged: () => void }) {
+  const [open, setOpen] = useState(false)
+  const [sharing, setSharing] = useState(false)
+  const anchorRef = useRef<HTMLButtonElement>(null)
+  return (
+    <>
+      <button
+        ref={anchorRef}
+        type="button"
+        title="More options"
+        aria-label={`More options for ${app.name}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 24, height: 24, borderRadius: 6, border: 'none', background: 'none', color: 'var(--fg-4)', padding: 0, cursor: 'pointer' }}
+      >
+        <FontAwesomeIcon icon={faEllipsisVertical} style={{ fontSize: 17 }} />
+      </button>
+      <AnchoredMenu anchorRef={anchorRef} open={open} onClose={() => setOpen(false)}>
+        <div role="menu" style={{ minWidth: 140, padding: 4, background: 'var(--panel)', border: '1px solid var(--border-2)', borderRadius: 10, boxShadow: 'var(--panel-shadow)' }}>
+          <button
+            type="button"
+            role="menuitem"
+            className="menu-item"
+            onClick={() => {
+              setOpen(false)
+              setSharing(true)
+            }}
+            style={{ display: 'block', width: '100%', textAlign: 'left', padding: '9px 12px', fontSize: 13, border: 'none', background: 'none', color: 'var(--fg-1)', cursor: 'pointer', borderRadius: 6, fontFamily: 'inherit' }}
+          >
+            Manage access
+          </button>
+        </div>
+      </AnchoredMenu>
+      {sharing && (
+        <ManageAccessDialog
+          module="accessibility"
+          applicationId={app.id}
+          applicationName={app.name}
+          onClose={() => setSharing(false)}
+          onChanged={onChanged}
+        />
+      )}
+    </>
+  )
+}
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
@@ -55,6 +115,7 @@ export function AccessibilityApplications({
   canAdd,
   onAdd,
   onRetry,
+  onChanged,
 }: {
   apps: AccessibilityApplicationRead[] | null
   loadFailed: boolean
@@ -62,6 +123,8 @@ export function AccessibilityApplications({
   canAdd: boolean
   onAdd: () => void
   onRetry: () => void
+  /** After a Manage access change, so the row's sharing state refreshes. */
+  onChanged: () => void
 }) {
   const table = contentWidth >= 820
 
@@ -125,11 +188,15 @@ export function AccessibilityApplications({
               <span title={a.url} style={{ fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--fg-4)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {a.url}
               </span>
+              {provenance(a) && <span style={{ fontSize: 12, color: 'var(--fg-4)' }}>{provenance(a)}</span>}
             </span>
             <span style={{ fontSize: 13, color: 'var(--fg-2)' }}>{table ? a.environment : `Environment: ${a.environment}`}</span>
             <span style={{ fontSize: 13, color: 'var(--fg-2)' }}>{table ? (COUNTRY_NAME[a.country] ?? a.country) : `Country: ${COUNTRY_NAME[a.country] ?? a.country}`}</span>
             <StandardChips ids={a.standards} />
             <span style={{ fontSize: 12.5, color: 'var(--fg-4)', whiteSpace: 'nowrap' }}>{table ? formatDate(a.created_at) : `Added ${formatDate(a.created_at)}`}</span>
+            <span style={{ display: 'flex', justifyContent: table ? 'flex-end' : 'flex-start' }}>
+              {a.my_role === 'app_admin' && <RowMenu app={a} onChanged={onChanged} />}
+            </span>
           </li>
         ))}
       </ul>
@@ -150,6 +217,7 @@ export function AccessibilityApplications({
             <span style={colHead}>Country</span>
             <span style={colHead}>Standards</span>
             <span style={colHead}>Added</span>
+            <span />
           </div>
         )}
         {body}

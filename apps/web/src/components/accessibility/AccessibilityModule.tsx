@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
   faArrowLeft,
@@ -17,7 +17,7 @@ import { faCircle, faFileLines } from '@fortawesome/free-regular-svg-icons'
 import { api, type AccessibilityApplicationRead, type UserRead } from '../../api'
 import { replacePath } from '../../appLocation'
 import { SITE_NAME } from '../../site'
-import { AnchoredMenu } from '../AnchoredMenu'
+import { AccountMenu } from '../AccountMenu'
 import { VantageBrand } from '../Brand'
 import { Toast } from '../Toast'
 import { ModuleSwitcher } from '../shell/ModuleSwitcher'
@@ -76,15 +76,6 @@ const STEPS: { title: string; desc: string; cta?: string }[] = [
 ]
 
 const SCAN_NOT_READY = "Scan setup isn't available yet."
-
-function initials(name: string): string {
-  return name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase() ?? '')
-    .join('')
-}
 
 function useWindowWidth(): number {
   const [w, setW] = useState(() => window.innerWidth)
@@ -347,46 +338,6 @@ function ComingSoon({ route, onBack }: { route: Route; onBack: () => void }) {
   )
 }
 
-function AccountMenu({ user, onLogout }: { user: UserRead; onLogout: () => void }) {
-  const [open, setOpen] = useState(false)
-  const anchorRef = useRef<HTMLButtonElement>(null)
-  return (
-    <>
-      <button
-        ref={anchorRef}
-        type="button"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={`Signed in as ${user.name}`}
-        onClick={() => setOpen((o) => !o)}
-        style={{ width: 32, height: 32, borderRadius: 100, border: '1px solid var(--border-2)', background: 'var(--panel)', color: 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'inherit', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }}
-      >
-        {initials(user.name)}
-      </button>
-      <AnchoredMenu anchorRef={anchorRef} open={open} onClose={() => setOpen(false)}>
-        <div role="menu" style={{ minWidth: 180, borderRadius: 10, background: 'var(--panel)', border: '1px solid var(--border-2)', boxShadow: 'var(--panel-shadow)', overflow: 'hidden' }}>
-          <div style={{ padding: '12px 14px', borderBottom: '1px solid var(--line)' }}>
-            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--fg)' }}>{user.name}</div>
-            <div style={{ fontSize: 12, marginTop: 1, color: 'var(--fg-4)' }}>{user.email}</div>
-          </div>
-          <button
-            type="button"
-            role="menuitem"
-            className="menu-item"
-            onClick={() => {
-              setOpen(false)
-              onLogout()
-            }}
-            style={{ display: 'block', width: '100%', textAlign: 'left', padding: '10px 14px', background: 'none', border: 'none', fontSize: 13, color: 'var(--bad)', cursor: 'pointer', fontFamily: 'inherit' }}
-          >
-            Log out
-          </button>
-        </div>
-      </AnchoredMenu>
-    </>
-  )
-}
-
 export function AccessibilityModule({
   user,
   onSelectModule,
@@ -403,7 +354,9 @@ export function AccessibilityModule({
   const [toast, setToast] = useState<{ message: string; kind: 'info' | 'success' | 'error' } | null>(null)
   const [apps, setApps] = useState<AccessibilityApplicationRead[] | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
-  const canAdd = user.role !== 'viewer'
+  // Same as Functional Testing: anyone signed in can add an application; it lands
+  // in the workspace chosen in the account menu, with them as its admin.
+  const canAdd = true
   const width = useWindowWidth()
   const wide = width >= 1000
   const contentWidth = Math.min(1280, width - (wide ? 248 : 72)) - 64
@@ -499,7 +452,6 @@ export function AccessibilityModule({
               ),
             )}
           </nav>
-          {/* Same as Functional Testing's top bar: a viewer can't add applications. */}
           {canAdd && (
             <>
               <button
@@ -528,7 +480,7 @@ export function AccessibilityModule({
           ) : route === 'add-app' && canAdd ? (
             <AddAccessibilityApplication contentWidth={contentWidth} onCancel={() => setRoute('applications')} onSaved={handleSaved} />
           ) : route === 'applications' || route === 'add-app' ? (
-            <AccessibilityApplications apps={apps} loadFailed={loadFailed} contentWidth={contentWidth} canAdd={canAdd} onAdd={() => setRoute('add-app')} onRetry={loadApps} />
+            <AccessibilityApplications apps={apps} loadFailed={loadFailed} contentWidth={contentWidth} canAdd={canAdd} onAdd={() => setRoute('add-app')} onRetry={loadApps} onChanged={loadApps} />
           ) : (
             <ComingSoon route={route} onBack={() => setRoute('overview')} />
           )}
