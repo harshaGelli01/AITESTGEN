@@ -564,6 +564,32 @@ export type EnvironmentCreate = {
 // Only the fields present are changed; a blank password means "unchanged".
 export type EnvironmentUpdate = Partial<EnvironmentCreate>
 
+// Accessibility Testing's own applications — separate from Functional
+// Testing's `ApplicationRead` (apps/api/src/api/accessibility.py).
+export type AccessibilityApplicationCreate = {
+  name: string
+  url: string
+  login_url?: string | null
+  environment: string
+  auth_method: 'standard_login' | 'none'
+  username?: string
+  password?: string
+  country: string
+  standards: string[]
+}
+
+export type AccessibilityApplicationRead = {
+  id: string
+  name: string
+  url: string
+  login_url: string | null
+  environment: string
+  auth_method: 'standard_login' | 'none'
+  country: string
+  standards: string[]
+  created_at: string
+}
+
 export const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000'
 
 class ApiError extends Error {
@@ -635,6 +661,12 @@ export const api = {
     request<UserRead>('/auth/reset-password', { method: 'POST', body: JSON.stringify(payload) }),
   createApplication: (payload: ApplicationCreate) =>
     request<ApplicationRead>('/applications', { method: 'POST', body: JSON.stringify(payload) }),
+  listAccessibilityApplications: () => request<AccessibilityApplicationRead[]>('/accessibility/applications'),
+  createAccessibilityApplication: (payload: AccessibilityApplicationCreate) =>
+    request<AccessibilityApplicationRead>('/accessibility/applications', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   testConnection: (url: string) =>
     request<{ reachable: boolean; detail: string | null }>('/applications/test-connection', {
       method: 'POST',

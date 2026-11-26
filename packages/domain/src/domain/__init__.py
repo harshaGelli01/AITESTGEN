@@ -22,6 +22,7 @@ adds `Schedule` (a user-created recurring cadence, backed by a Temporal
 Schedule) and `TestRun.schedule_id`.
 """
 
+from domain.accessibility_application import AccessibilityApplication
 from domain.action import Action
 from domain.activity_event import ActivityCategory, ActivityEvent, ActivityOutcome
 from domain.api_endpoint import ApiEndpoint
@@ -96,6 +97,7 @@ from domain.test_suite import TestSuite
 from domain.validation_rule import ValidationRule
 
 __all__ = [
+    "AccessibilityApplication",
     "Action",
     "ActivityCategory",
     "ActivityEvent",

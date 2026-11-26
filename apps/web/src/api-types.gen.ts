@@ -888,6 +888,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/accessibility/applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Accessibility Applications */
+        get: operations["list_accessibility_applications_accessibility_applications_get"];
+        put?: never;
+        /** Create Accessibility Application */
+        post: operations["create_accessibility_application_accessibility_applications_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -2316,6 +2334,61 @@ export interface components {
             allowed: boolean;
             /** Note */
             note: string | null;
+        };
+        /** AccessibilityApplicationCreate */
+        AccessibilityApplicationCreate: {
+            /** Name */
+            name: string;
+            /** Url */
+            url: string;
+            /** Login Url */
+            login_url?: string | null;
+            /** Environment */
+            environment: string;
+            /**
+             * Auth Method
+             * @default standard_login
+             * @enum {string}
+             */
+            auth_method: "standard_login" | "none";
+            /** Username */
+            username?: string | null;
+            /** Password */
+            password?: string | null;
+            /** Country */
+            country: string;
+            /** Standards */
+            standards: string[];
+        };
+        /**
+         * AccessibilityApplicationRead
+         * @description Never carries `secret_ref` or the credentials.
+         */
+        AccessibilityApplicationRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Url */
+            url: string;
+            /** Login Url */
+            login_url: string | null;
+            /** Environment */
+            environment: string;
+            /** Auth Method */
+            auth_method: string;
+            /** Country */
+            country: string;
+            /** Standards */
+            standards: string[];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
         };
         /** ActivityItemRead */
         ActivityItemRead: {
@@ -6371,6 +6444,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_accessibility_applications_accessibility_applications_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessibilityApplicationRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_accessibility_application_accessibility_applications_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccessibilityApplicationCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessibilityApplicationRead"];
                 };
             };
             /** @description Validation Error */

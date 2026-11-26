@@ -6,6 +6,8 @@ import { faChartPie, faChevronRight, faClockRotateLeft, faEye, faGear, faLayerGr
 import { api, type UserRead } from '../../api'
 import { useIsViewer } from '../../PermissionsContext'
 import { VantageBrand } from '../Brand'
+import type { TestingModule } from '../WorkspaceSelection'
+import { ModuleSwitcher } from './ModuleSwitcher'
 
 // Vantage V2 redesign — left sidebar + top bar chrome, replacing the old
 // TopBar-only nav (see _bmad-output/.../mockups/Vantage v2.html, sidebar
@@ -52,6 +54,7 @@ export function AppShell({
   onGoTeam,
   onGoActivity,
   onLogout,
+  onSwitchModule,
   app,
   children,
 }: {
@@ -67,6 +70,8 @@ export function AppShell({
   /** Admin-only Activity page — only rendered for an admin. */
   onGoActivity?: () => void
   onLogout: () => void
+  /** The sidebar's module menu: the other module, or back to the picker. */
+  onSwitchModule?: (module: TestingModule | 'picker') => void
   /** When set (route === 'app'), renders the sidebar's per-application tab section. */
   app?: AppShellAppContext
   children: React.ReactNode
@@ -149,6 +154,8 @@ export function AppShell({
         >
           <VantageBrand markSize={22} />
         </button>
+
+        {onSwitchModule && <ModuleSwitcher current="functional" onSelect={onSwitchModule} />}
 
         <div style={{ padding: '14px 10px', display: 'flex', flexDirection: 'column', gap: 1, overflowY: 'auto', flex: 1 }}>
           <div style={sectionLabelStyle}>Global</div>

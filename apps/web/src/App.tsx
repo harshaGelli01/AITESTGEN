@@ -18,12 +18,15 @@ import { getRecordingPopupParamsFromUrl, RecordingSessionWindow } from './compon
 import { ResetPassword } from './components/ResetPassword'
 import { OpenAllureReport } from './components/OpenAllureReport'
 import { getAllureReportRouteFromUrl, getTestRunRouteFromUrl } from './allureReportRoute'
+import { APP_TAB_KEYS, applicationTabPath, type AppLocation, functionalViewPath, parseAppLocation, replacePath } from './appLocation'
 import { ReviewScenarios } from './components/ReviewScenarios'
 import { Settings } from './components/Settings'
 import { ServiceError } from './components/ServiceError'
 import { SignIn } from './components/SignIn'
 import { TeamMembers } from './components/TeamMembers'
 import { TestSuiteResults } from './components/TestSuiteResults'
+import { type TestingModule, WorkspaceSelection } from './components/WorkspaceSelection'
+import { AccessibilityModule } from './components/accessibility/AccessibilityModule'
 import { Toast } from './components/Toast'
 import { Workspace, type WorkspaceTab, WORKSPACE_TABS } from './components/workspace/Workspace'
 import { TestSuitesPage } from './components/workspace/suites/TestSuitesPage'
@@ -112,7 +115,14 @@ const SIGNED_OUT_PATHS: Record<SignedOutPage, string> = { landing: '/', product:
 
 function signedOutPageFromUrl(): SignedOutPage {
   const path = window.location.pathname
+  // A signed-in page (appLocation.ts) opened without a session signs in
+  // first, URL untouched, then reopens that page.
+  if (parseAppLocation(path)) return 'signin'
   return path === '/signin' ? 'signin' : path === '/product' ? 'product' : 'landing'
+}
+
+function locationFromUrl(): AppLocation | null {
+  return parseAppLocation(window.location.pathname)
 }
 
 type AppTab = 'journeys' | 'explorer' | 'scenarios' | 'record' | 'suites' | WorkspaceTab
@@ -125,7 +135,18 @@ function App() {
   // isn't an ApiError, so it can't mean "not signed in". Route it to the
   // generic error screen instead of silently bouncing to SignIn.
   const [serviceDown, setServiceDown] = useState(false)
-  const [view, setView] = useState<View>('overview')
+  // The page in the URL (appLocation.ts), applied once signed in — on load,
+  // after signing in on that URL, or after a session-expiry sign-in. An
+  // application page loads its application first.
+  const [pendingLocation, setPendingLocation] = useState<AppLocation | null>(locationFromUrl)
+  const [view, setView] = useState<View>(() => {
+    const loc = locationFromUrl()
+    return loc?.module === 'functional' && 'view' in loc ? loc.view : 'overview'
+  })
+  // Workspace Selection: the module picker shows right after a sign-in on a
+  // plain URL (`/signin`), and from the sidebar's module menu ("All
+  // modules"). A refresh stays in whichever module the URL names.
+  const [testingModule, setTestingModule] = useState<TestingModule | 'picker'>(() => locationFromUrl()?.module ?? 'functional')
   const [previousView, setPreviousView] = useState<View>('overview')
   const [application, setApplication] = useState<ApplicationRead | null>(null)
   const [inviteToken, setInviteToken] = useState(getInviteTokenFromUrl)
@@ -286,10 +307,61 @@ function App() {
       .finally(() => setGlobalLoading(null))
   }, [user, testRunLink])
 
+  useEffect(() => {
+    if (!user || !pendingLocation) return
+    const loc = pendingLocation
+    const isAdmin = user.role === 'admin'
+    const isViewer = user.role === 'viewer'
+    setTestingModule(loc.module)
+    if (loc.module !== 'functional') {
+      setPendingLocation(null)
+      return
+    }
+    if ('view' in loc) {
+      // Pages this role doesn't have fall back to Overview.
+      const allowed = !(((loc.view === 'team' || loc.view === 'activity') && !isAdmin) || (isViewer && (loc.view === 'settings' || loc.view === 'connect-app')))
+      setView(allowed ? loc.view : 'overview')
+      setPendingLocation(null)
+      return
+    }
+    api
+      .getApplication(loc.applicationId)
+      .then((app) => {
+        const tab = !APP_TAB_KEYS.includes(loc.tab) || (isViewer && (loc.tab === 'record' || loc.tab === 'export'))
+          ? 'overview'
+          : app.discovery_engine === 'explorer' && (loc.tab === 'journeys' || loc.tab === 'scenarios')
+            ? 'explorer'
+            : loc.tab
+        setApplication(app)
+        setAppTab(tab as AppTab)
+        setView('app')
+      })
+      .catch(() => {
+        setView('home')
+        setErrorToast("That application couldn't be opened. It may have been deleted.")
+      })
+      .finally(() => setPendingLocation(null))
+  }, [user, pendingLocation])
+
+  // Keeps the URL on the current Functional Testing page / the picker.
+  // Accessibility Testing writes its own (AccessibilityModule).
+  useEffect(() => {
+    if (!user || pendingLocation || testRunLink || allureReportRoute) return
+    if (testingModule === 'picker') replacePath('/modules')
+    else if (testingModule === 'functional') {
+      if (view === 'app') {
+        if (application) replacePath(applicationTabPath(application.id, appTab))
+      } else {
+        replacePath(functionalViewPath(view))
+      }
+    }
+  }, [user, pendingLocation, testRunLink, allureReportRoute, testingModule, view, application, appTab])
+
   function handleSignedIn(signedInUser: UserRead) {
     window.history.replaceState({}, '', '/signin')
     setUser(signedInUser)
     setInviteToken(null)
+    setTestingModule('picker')
   }
 
   // Unlike accept-invite, resetting a password never signs the user in —
@@ -333,6 +405,11 @@ function App() {
           // Deep-link URLs are left alone so they open once signed in.
           if (window.location.pathname === '/signin') window.history.replaceState({}, '', '/signin')
           setUser(signedInUser)
+          // Signed in on a page's own URL: reopen that page. A deep link
+          // (report / test-run) opens straight into Functional Testing.
+          const loc = locationFromUrl()
+          if (loc) setPendingLocation(loc)
+          else if (!allureReportRoute && !testRunLink) setTestingModule('picker')
         }}
       />
     )
@@ -340,6 +417,22 @@ function App() {
 
   if (allureReportRoute) {
     return <OpenAllureReport {...allureReportRoute} />
+  }
+
+  // Restoring an application page from the URL: wait for the application.
+  if (pendingLocation) return <AppBootLoader />
+
+  if (testingModule === 'picker') {
+    return <WorkspaceSelection user={user} onSelect={setTestingModule} />
+  }
+  if (testingModule === 'accessibility') {
+    return (
+      <>
+        <AccessibilityModule user={user} onSelectModule={setTestingModule} onLogout={handleLogout} />
+        {globalLoading && <GlobalLoadingOverlay message={globalLoading} />}
+        {errorToast && <Toast message={errorToast} kind="error" onDismiss={() => setErrorToast(null)} />}
+      </>
+    )
   }
 
   async function handleLogout() {
@@ -623,6 +716,7 @@ function App() {
         onGoTeam={() => setView('team')}
         onGoActivity={() => setView('activity')}
         onLogout={handleLogout}
+        onSwitchModule={setTestingModule}
         app={
           application && view === 'app'
             ? {

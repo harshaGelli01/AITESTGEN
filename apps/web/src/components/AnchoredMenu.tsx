@@ -9,16 +9,18 @@ interface AnchoredMenuProps {
   anchorRef: RefObject<HTMLElement | null>
   open: boolean
   onClose: () => void
+  /** Which trigger edge the menu lines up with. Default 'right'. */
+  align?: 'left' | 'right'
   /** The menu panel (border, shadow, items) — styled by the caller, positioned here. */
   children: ReactNode
 }
 
 /**
  * Row/card menu popover. Portaled to <body> so table `overflow: hidden`
- * can't clip it; right-aligned to the trigger, opens below when it fits and
+ * can't clip it; right-aligned to the trigger (or left, via `align`), opens below when it fits and
  * above otherwise. Closes on outside click, Escape, scroll and resize.
  */
-export function AnchoredMenu({ anchorRef, open, onClose, children }: AnchoredMenuProps) {
+export function AnchoredMenu({ anchorRef, open, onClose, align = 'right', children }: AnchoredMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
 
@@ -35,9 +37,9 @@ export function AnchoredMenu({ anchorRef, open, onClose, children }: AnchoredMen
     const above = rect.top - GAP - EDGE
     const openAbove = height > below && above > below
     const top = openAbove ? Math.max(EDGE, rect.top - GAP - height) : rect.bottom + GAP
-    const left = Math.min(Math.max(EDGE, rect.right - width), window.innerWidth - width - EDGE)
+    const left = Math.min(Math.max(EDGE, align === 'left' ? rect.left : rect.right - width), window.innerWidth - width - EDGE)
     setPos({ top, left })
-  }, [open, anchorRef])
+  }, [open, anchorRef, align])
 
   useEffect(() => {
     if (!open) return

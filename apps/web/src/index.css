@@ -1282,3 +1282,232 @@ textarea::placeholder {
   background: #e5e6e9;
   color: #16161a;
 }
+
+/* Workspace Selection (module picker) — card lift + button fill on hover/focus. */
+@keyframes module-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes module-scan {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(64px);
+  }
+}
+
+.module-in {
+  animation: module-in 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.module-card {
+  --c: var(--accent);
+  --c-hi: var(--accent-hi);
+  --c-soft: var(--accent-soft);
+  --c-border: var(--accent-border);
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  width: 100%;
+  padding: 0;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  border-radius: 18px;
+  background: var(--panel);
+  border: 1px solid var(--border-1);
+  box-shadow: var(--shadow-module);
+  transition: transform 0.25s cubic-bezier(0.2, 0.7, 0.2, 1), box-shadow 0.25s ease, border-color 0.25s ease;
+}
+
+.module-card.is-mod {
+  --c: var(--mod);
+  --c-hi: var(--mod-hi);
+  --c-soft: var(--mod-soft);
+  --c-border: var(--mod-border);
+}
+
+.module-card:hover,
+.module-card:focus-visible {
+  border-color: var(--c-border);
+  box-shadow: var(--shadow-module-hover);
+  transform: translateY(-4px);
+}
+
+.module-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.module-card-btn {
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 18px;
+  border-radius: 10px;
+  font-size: 14.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--c-soft);
+  color: var(--c);
+  border: 1px solid transparent;
+  transition: background 0.2s, color 0.2s, border-color 0.2s;
+}
+
+.module-card:hover .module-card-btn,
+.module-card:focus-visible .module-card-btn {
+  background: var(--c-hi);
+  border-color: var(--c-hi);
+  color: #fff;
+}
+
+.module-card-arrow {
+  transition: transform 0.25s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.module-card:hover .module-card-arrow,
+.module-card:focus-visible .module-card-arrow {
+  transform: translateX(3px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .module-in,
+  .module-card,
+  .module-card-btn,
+  .module-card-arrow,
+  .module-scan {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* Sidebar module menu (ModuleSwitcher). */
+.module-switch {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  transition: border-color 0.15s;
+}
+
+.module-switch:hover {
+  border-color: var(--c) !important;
+}
+
+.module-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--fg-1);
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+/* Accessibility Testing module (AccessibilityModule). */
+.a11y-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font-family: inherit;
+  font-size: 13.5px;
+  color: var(--fg-3);
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.12s, color 0.12s;
+}
+
+.a11y-nav-item:hover {
+  background: var(--hover);
+  color: var(--fg-1);
+}
+
+.a11y-nav-item[aria-current='page'] {
+  background: var(--mod-soft);
+  color: var(--fg);
+  font-weight: 600;
+  box-shadow: inset 2px 0 0 var(--mod);
+}
+
+.a11y-standard {
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.a11y-standard:hover {
+  border-color: var(--mod-border) !important;
+  background: var(--panel) !important;
+}
+
+.a11y-btn-secondary:hover {
+  background: var(--hover) !important;
+  color: var(--fg) !important;
+}
+
+.a11y-btn-primary {
+  transition: background 0.15s;
+}
+
+.a11y-btn-primary:hover {
+  background: var(--accent-hi) !important;
+}
+
+/* Accessibility Add Application form. */
+.a11y-input:focus {
+  outline: none;
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.14);
+}
+
+.a11y-bare-input:focus {
+  outline: none;
+}
+
+.a11y-field:focus-within {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.14);
+}
+
+.a11y-chip-remove:hover {
+  background: rgba(75, 85, 200, 0.14) !important;
+}
+
+.a11y-suggest:hover {
+  background: #E2E5FA !important;
+}
+
+.a11y-test-conn:hover:not(:disabled) {
+  background: rgba(30, 150, 138, 0.18) !important;
+}
+
+.a11y-crumb:hover {
+  color: var(--fg-1) !important;
+}

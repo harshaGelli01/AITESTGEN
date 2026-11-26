@@ -134,6 +134,7 @@ from api.activity import (
     field_changes,
     record_activity,
 )
+from api.accessibility import router as accessibility_router
 from api.activity import router as activity_router
 from api.approved_domains import approved_hosts, require_approved_domain, url_is_approved
 from api.approved_domains import router as approved_domains_router
@@ -252,6 +253,8 @@ app.include_router(test_collections_router)
 app.include_router(explorer_router)
 # Authoring: test cases from a user's request, run by Explorer (authoring.py).
 app.include_router(authoring_router)
+# Accessibility Testing module — its own applications (accessibility.py).
+app.include_router(accessibility_router)
 # Public "Connect with our team" enquiry form (contact.py).
 app.include_router(contact_router)
 
