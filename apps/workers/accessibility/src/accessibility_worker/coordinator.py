@@ -23,9 +23,9 @@
 Persistence and the browser fallback are injected (`Store`,
 `FallbackHandler`) so the whole run is testable without a database.
 
-ponytail: navigation items without an href (`nav_needs_js`) are recorded,
-never explored — reaching them needs clicks, which discovery doesn't do.
-Interactive exploration is a later, separately approved scope.
+Menus that only work when clicked are explored by the browser's safe
+navigation clicking (`nav_explorer.py`) on the pages it opens; the URLs they
+lead to come back here with the source "menu".
 """
 
 import asyncio
@@ -38,7 +38,9 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Protocol
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
+
+from domain.accessibility_urls import hash_route
 
 from accessibility_worker.fallback import BrowserOutcome, FallbackHandler
 from accessibility_worker.html_extract import PageSignals, extract
@@ -133,8 +135,12 @@ class Store(Protocol):
 
 
 def _without_query(url: str) -> str:
+    """The page a URL points at, ignoring its query: scheme, host, path and
+    — in a hash-routed app — the route (`/#/Login` isn't `/`)."""
     parts = urlsplit(url)
-    return f"{parts.scheme}://{parts.netloc}{parts.path.rstrip('/') or '/'}"
+    page = f"{parts.scheme}://{parts.netloc}{parts.path.rstrip('/') or '/'}"
+    route = hash_route(parts.fragment).partition("?")[0]
+    return f"{page}#{route}" if route else page
 
 
 class LoginPage:
@@ -145,7 +151,7 @@ class LoginPage:
     recognised either way."""
 
     def __init__(self, login_url: str | None, start_url: str) -> None:
-        self._key = _without_query(normalize(login_url, start_url) or login_url) if login_url else None
+        self._key = _without_query(urljoin(start_url, login_url)) if login_url else None
 
     def __call__(self, url: str) -> bool:
         return self._key is not None and _without_query(url) == self._key
@@ -392,6 +398,18 @@ class Coordinator:
             if self._enqueue(link_url, source):
                 await self.store.add_source(link_url, source)
 
+    def _menu_links(self, urls: list[str], page_url: str) -> list[tuple[str, str]]:
+        """Where clicked menu items led: same filters as links."""
+        found: list[tuple[str, str]] = []
+        for raw in urls:
+            target = normalize(raw)
+            if target is None or target == page_url or not self._allowed(target):
+                continue
+            if is_destructive("", target):
+                continue
+            found.append((target, "menu"))
+        return found
+
     def _links_of(self, signals: PageSignals, base: str, page_url: str) -> list[tuple[str, str]]:
         """Links worth queueing: same origin, approved, not sign-out/destructive."""
         links: list[tuple[str, str]] = []
@@ -517,6 +535,7 @@ class Coordinator:
         base_url = outcome.final_url or outcome.url
         signals, base = extract(outcome.html, base_url=base_url)
         links = self._links_of(signals, base, outcome.url)
+        links += self._menu_links(outcome.nav_urls, outcome.url)
         self.counters.pages_rendered += 1
         # The page is now explored: it no longer counts as needing a browser.
         if sign_in_page:
@@ -588,6 +607,12 @@ class Coordinator:
             limitations.append({"code": "browser_unavailable", "count": unavailable})
         if post_blocked:
             limitations.append({"code": "browser_post_blocked", "count": post_blocked})
+        if stats["nav_actions_skipped"]:
+            limitations.append(
+                {"code": "nav_actions_skipped", "count": stats["nav_actions_skipped"]}
+            )
+        if stats["nav_unexplored"]:
+            limitations.append({"code": "nav_unexplored", "count": stats["nav_unexplored"]})
         # What still needs a browser and isn't already explained above.
         still_needs = c.pages_need_browser - skipped - failed_renders - unavailable
         if still_needs > 0:

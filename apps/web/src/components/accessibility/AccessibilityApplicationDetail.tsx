@@ -49,7 +49,7 @@ const primaryButton: React.CSSProperties = {
   fontWeight: 600,
 }
 
-const SOURCE_LABEL: Record<string, string> = { start: 'Start page', sitemap: 'Sitemap', link: 'Link', added: 'Added by you' }
+const SOURCE_LABEL: Record<string, string> = { start: 'Start page', sitemap: 'Sitemap', link: 'Link', menu: 'Menu', added: 'Added by you' }
 
 const FAILURE_TEXT: Record<string, string> = {
   start_blocked: "The application's address isn't allowed (it's outside the approved domains or on a blocked network).",

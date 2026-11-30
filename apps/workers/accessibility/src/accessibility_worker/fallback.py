@@ -33,7 +33,7 @@ import logging
 import time
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 from accessibility_worker.settings import DiscoverySettings
@@ -81,6 +81,10 @@ class RenderResult:
     error_code: str | None = None
     landed_on_login: bool = False
     posts_blocked: int = 0
+    # Safe menu clicking: URLs reached, action-like items skipped, items left.
+    nav_urls: list[str] = field(default_factory=list)
+    nav_actions_skipped: int = 0
+    nav_unexplored: int = 0
 
 
 @dataclass
@@ -95,6 +99,7 @@ class BrowserOutcome:
     html: str | None = None
     landed_on_login: bool = False
     posts_blocked: int = 0
+    nav_urls: list[str] = field(default_factory=list)
 
 
 class Renderer(Protocol):
@@ -362,6 +367,8 @@ class BrowserFallback:
         self._stats["rendered"] += 1
         if result.posts_blocked:
             self._stats["post_blocked"] += 1
+        self._stats["nav_actions_skipped"] += result.nav_actions_skipped
+        self._stats["nav_unexplored"] += result.nav_unexplored
         return BrowserOutcome(
             url,
             decision,
@@ -370,6 +377,7 @@ class BrowserFallback:
             final_url=result.final_url,
             html=result.html,
             posts_blocked=result.posts_blocked,
+            nav_urls=list(result.nav_urls),
         )
 
     async def _attempt(self, url: str) -> RenderResult:

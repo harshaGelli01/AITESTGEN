@@ -139,6 +139,26 @@ PAGES: dict[str, tuple[str, bytes]] = {
         ),
     ),
     "other.test/frame": ("text/html", page("frame")),
+    "app.a11y.test/menu": (
+        "text/html",
+        page(
+            "<nav>"
+            """<a href="javascript:void(0)" onclick="location.hash='#/Jobs'">Job Requests</a>"""
+            """<a href="javascript:void(0)" onclick="location.href='/orders'">Orders</a>"""
+            """<a href="javascript:void(0)" onclick="location.href='/logout'">Sign out</a>"""
+            """<a href="javascript:void(0)" onclick="fetch('/api/x', {method: 'DELETE'});"""
+            """ location.hash='#/deleted'">Delete all</a>"""
+            """<button type="button" onclick="document.getElementById('sub').style.display='block'">"""
+            """Reports</button><div id="sub" style="display:none">"""
+            """<a href="javascript:void(0)" onclick="location.hash='#/Reports/Monthly'">Monthly</a></div>"""
+            '<a href="/real">Real link</a>'
+            """<form><button type="button" onclick="location.hash='#/formthing'">Go</button></form>"""
+            "</nav>"
+            """<div class="pagination"><a href="javascript:void(0)" onclick="location.hash='#/page2'">"""
+            """Next page</a></div>"""
+        ),
+    ),
+    "app.a11y.test/orders": ("text/html", page("orders")),
 }
 
 
@@ -380,3 +400,21 @@ async def test_every_connection_that_reached_the_server_went_through_the_proxy(
     # host it saw was one the proxy checked and allowed.
     assert env.site.hosts() <= allowed
     assert env.browser.proxy.stats["allowed"] >= 1
+
+
+async def test_menu_items_without_links_are_clicked_safely(env: Env) -> None:
+    result = await env.renderer.render(f"{APP}/menu")
+    await settle()
+    assert result.error_code is None
+    found = set(result.nav_urls)
+    assert f"{APP}/menu#/Jobs" in found
+    assert f"{APP}/orders" in found
+    assert f"{APP}/menu#/Reports/Monthly" in found  # revealed by a dropdown
+    for never in ("#/deleted", "/logout", "#/formthing", "#/page2"):
+        assert not any(u.endswith(never) for u in found), never
+    assert not env.site.got("app.a11y.test", "/logout")
+    assert not env.site.got("app.a11y.test", "/api/x")
+    assert result.nav_actions_skipped >= 2  # Sign out, Delete all
+
+    again = await env.renderer.render(f"{APP}/menu")  # same menu on another page
+    assert again.nav_urls == []  # nothing is clicked twice in a run

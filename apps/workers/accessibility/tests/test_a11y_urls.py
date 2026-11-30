@@ -63,3 +63,30 @@ def test_destructive_links(text: str, url: str) -> None:
 )
 def test_ordinary_links(text: str, url: str) -> None:
     assert not is_destructive(text, url)
+
+
+def test_hash_routes_are_pages_but_anchors_are_not() -> None:
+    base = "https://app.example.com/"
+    assert normalize("#/Accounts", base) == "https://app.example.com/#/Accounts"
+    assert normalize("#!/Accounts/", base) == "https://app.example.com/#/Accounts"
+    assert normalize("https://app.example.com/#/", base) == "https://app.example.com/"
+    assert normalize("#section", base) is None
+    assert normalize("https://app.example.com/a#section") == "https://app.example.com/a"
+    assert url_pattern("https://app.example.com/#/Orders/17") == "/#/Orders/{id}"
+
+
+def test_a_hash_routed_login_page_is_not_the_start_page() -> None:
+    from accessibility_worker.coordinator import LoginPage
+
+    login = LoginPage(None, "https://app.example.com/")
+    login.learn("https://app.example.com/#/Login")
+    assert login("https://app.example.com/#/Login?redirect=x")
+    assert not login("https://app.example.com/")
+    assert not login("https://app.example.com/#/Dashboard")
+
+
+def test_logs_show_the_route_but_never_a_query() -> None:
+    from accessibility_worker.urls import path_for_log
+
+    assert path_for_log("https://a.com/x?token=s3cret") == "/x"
+    assert path_for_log("https://a.com/#/Jobs?token=s3cret") == "/#/Jobs"

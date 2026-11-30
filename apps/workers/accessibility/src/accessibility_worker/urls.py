@@ -4,6 +4,7 @@ filter that runs before a link may enter the crawl queue."""
 import re
 from urllib.parse import urlsplit
 
+from domain.accessibility_urls import hash_route
 from domain.accessibility_urls import normalize_page_url as normalize
 from domain.accessibility_urls import page_url_pattern as url_pattern
 from safety_classifier import classify
@@ -30,8 +31,11 @@ def same_origin(a: str, b: str) -> bool:
 
 
 def path_for_log(url: str) -> str:
-    """What logs may show: the path, never the query (it can carry tokens)."""
-    return urlsplit(url).path or "/"
+    """What logs may show: the path (and a hash route, which is a page), never
+    a query — in the URL or in the route — since it can carry tokens."""
+    parts = urlsplit(url)
+    route = hash_route(parts.fragment).partition("?")[0]
+    return (parts.path or "/") + (f"#{route}" if route else "")
 
 
 def is_destructive(text: str, url: str) -> bool:

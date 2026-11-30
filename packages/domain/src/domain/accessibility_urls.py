@@ -16,14 +16,29 @@ _ID_SEGMENT = re.compile(
 )
 
 
+def hash_route(fragment: str) -> str:
+    """The route in a hash-routed app's fragment (`#/Accounts`, `#!/Accounts`)
+    as `/Accounts`, or "" for an in-page anchor (`#section`) or the root
+    route (`#/`). In a hash-routed app the route *is* the page."""
+    if fragment.startswith("!/"):
+        fragment = fragment[1:]
+    if not fragment.startswith("/"):
+        return ""
+    route = fragment.rstrip("/")
+    return route if route not in ("", "/") else ""
+
+
 def normalize_page_url(url: str, base: str | None = None) -> str | None:
     """Absolute, comparable http(s) URL, or None for anything not crawlable.
-    Drops the fragment, default port and tracking parameters; lowercases the
-    scheme and host; sorts the query; keeps the path (and its trailing slash)
-    as served."""
+    Drops default port and tracking parameters; lowercases the scheme and
+    host; sorts the query; keeps the path (and its trailing slash) as served.
+    The fragment is dropped unless it's a hash route (`#/Accounts`), which
+    is a page of its own in a hash-routed app."""
     raw = (url or "").strip()
-    if not raw or raw.lower().startswith(_SKIPPED_SCHEMES) or raw.startswith("#"):
+    if not raw or raw.lower().startswith(_SKIPPED_SCHEMES):
         return None
+    if raw.startswith("#") and not hash_route(raw[1:]):
+        return None  # an in-page anchor, not another page
     try:
         absolute = urljoin(base, raw) if base else raw
         parts = urlsplit(absolute)
@@ -44,7 +59,8 @@ def normalize_page_url(url: str, base: str | None = None) -> str | None:
             if not _TRACKING.match(k)
         )
     )
-    return urlunsplit((scheme, netloc, parts.path or "/", query, ""))
+    route = hash_route(parts.fragment)
+    return urlunsplit((scheme, netloc, parts.path or "/", query, "/" + route.lstrip("/") if route else ""))
 
 
 def page_url_pattern(url: str) -> str:
@@ -52,7 +68,15 @@ def page_url_pattern(url: str) -> str:
     `/orders/18`. For grouping and crawl priority only; nothing is dropped by
     pattern."""
     parts = urlsplit(url)
-    segments = ["{id}" if _ID_SEGMENT.match(s) else s for s in parts.path.split("/")]
-    query_keys = sorted({k for k, _ in parse_qsl(parts.query, keep_blank_values=True)})
-    pattern = "/".join(segments)
-    return pattern + ("?" + "&".join(f"{k}=" for k in query_keys) if query_keys else "")
+
+    def shape(path: str, query: str) -> str:
+        segments = ["{id}" if _ID_SEGMENT.match(s) else s for s in path.split("/")]
+        keys = sorted({k for k, _ in parse_qsl(query, keep_blank_values=True)})
+        return "/".join(segments) + ("?" + "&".join(f"{k}=" for k in keys) if keys else "")
+
+    pattern = shape(parts.path, parts.query)
+    route = hash_route(parts.fragment)
+    if route:
+        route_path, _, route_query = route.partition("?")
+        pattern += "#" + shape(route_path, route_query)
+    return pattern

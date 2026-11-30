@@ -679,7 +679,8 @@ export type AccessibilityPageRead = {
   url: string
   url_pattern: string
   title: string | null
-  sources: ('start' | 'sitemap' | 'link' | 'added')[]
+  // menu: reached by clicking a menu item that has no link of its own.
+  sources: ('start' | 'sitemap' | 'link' | 'menu' | 'added')[]
   discovery_method: 'http' | 'manual' | 'browser'
   strategy_decision: 'HTTP_SUFFICIENT' | 'BROWSER_REQUIRED' | 'BROWSER_RECOMMENDED' | 'FAILED' | null
   strategy_reason_code: string | null

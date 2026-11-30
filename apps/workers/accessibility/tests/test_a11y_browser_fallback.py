@@ -192,7 +192,7 @@ async def test_the_browser_time_window_stops_new_renders() -> None:
         clock.now += 30  # each render takes 30 s of the 60 s window
 
     renderer = FakeRenderer(on_render=advance)
-    settings = fast_settings(browser_max_seconds=60, browser_concurrency=1)
+    settings = fast_settings(browser_max_seconds=60, browser_concurrency=1, nav_explore_seconds=0)
     coordinator, store, _ = build(
         site,
         settings=settings,
@@ -222,7 +222,7 @@ async def test_no_render_starts_unless_it_fits_before_the_run_deadline() -> None
     renderer = FakeRenderer(on_render=advance)
     # Run deadline at t=40; one attempt needs 25 s, so attempts may start at
     # t=0 and t=10 (ending by 35) but not at t=20.
-    settings = fast_settings(max_seconds=40, browser_concurrency=1)
+    settings = fast_settings(max_seconds=40, browser_concurrency=1, nav_explore_seconds=0)
     coordinator, _, _ = build(
         site,
         settings=settings,
@@ -421,3 +421,32 @@ async def test_browser_concurrency_is_bounded() -> None:
 
     assert len(renderer.calls) == 6
     assert renderer.peak == 2
+
+
+async def test_pages_reached_through_menus_join_the_crawl_and_gaps_are_reported() -> None:
+    site = FakeSite()
+    site.page("/", shell())
+    site.page("/orders", html(text()))
+    renderer = FakeRenderer(
+        {
+            url("/"): RenderResult(
+                final_url=url("/#/Dashboard"),
+                html=rendered(),
+                nav_urls=[url("/#/Jobs"), url("/orders"), "https://elsewhere.test/x", url("/logout")],
+                nav_actions_skipped=2,
+                nav_unexplored=3,
+            )
+        }
+    )
+    settings = fast_settings()
+    coordinator, store, _ = build(site, settings=settings, fallback=BrowserFallback(renderer, settings))
+
+    outcome = await coordinator.run()
+
+    assert store.by_path("/orders").sources == ["menu"]
+    assert store.by_path("/orders").visit_status == "visited"
+    assert url("/#/Jobs") in store.pages and store.pages[url("/#/Jobs")].sources == ["menu"]
+    assert "https://elsewhere.test/x" not in store.pages  # same filters as links
+    assert url("/logout") not in store.pages
+    assert {"code": "nav_actions_skipped", "count": 2} in outcome.limitations
+    assert {"code": "nav_unexplored", "count": 3} in outcome.limitations

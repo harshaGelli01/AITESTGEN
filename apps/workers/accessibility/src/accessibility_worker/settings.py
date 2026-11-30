@@ -91,12 +91,16 @@ class DiscoverySettings:
     browser_settle_seconds: float = 4
     sign_in_max_seconds: float = 120
     re_sign_in_max_seconds: float = 60
+    # Safe menu clicking (nav_explorer.py), part of each render.
+    nav_clicks_per_page: int = 15
+    nav_clicks_per_run: int = 60
+    nav_explore_seconds: float = 20
 
     @property
     def render_attempt_worst(self) -> float:
         """The longest one render attempt can take (navigation + settle +
         reading the page), so no attempt starts unless this much time is left."""
-        return self.browser_nav_timeout + self.browser_settle_seconds + 1
+        return self.browser_nav_timeout + self.browser_settle_seconds + 1 + self.nav_explore_seconds
 
     @classmethod
     def from_env(cls) -> DiscoverySettings:
@@ -117,4 +121,7 @@ class DiscoverySettings:
             browser_nav_timeout=_float("A11Y_BROWSER_NAV_TIMEOUT_SECONDS", d.browser_nav_timeout),
             browser_settle_seconds=_float("A11Y_BROWSER_SETTLE_SECONDS", d.browser_settle_seconds),
             sign_in_max_seconds=_float("A11Y_SIGN_IN_MAX_SECONDS", d.sign_in_max_seconds),
+            nav_clicks_per_page=_int("A11Y_NAV_CLICKS_PER_PAGE", d.nav_clicks_per_page),
+            nav_clicks_per_run=_int("A11Y_NAV_CLICKS_PER_RUN", d.nav_clicks_per_run),
+            nav_explore_seconds=_float("A11Y_NAV_EXPLORE_SECONDS", d.nav_explore_seconds),
         )

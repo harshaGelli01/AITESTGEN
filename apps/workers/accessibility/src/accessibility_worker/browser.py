@@ -42,6 +42,7 @@ from accessibility_worker.browser_policy import Kind, Phase, decide, kind_of
 from accessibility_worker.egress_proxy import Connector, EgressProxy, _open
 from accessibility_worker.fallback import RenderResult
 from accessibility_worker.http_fetcher import USER_AGENT
+from accessibility_worker.nav_explorer import NavMemory, explore
 from accessibility_worker.net_guard import NetGuard
 from accessibility_worker.settings import DiscoverySettings
 from accessibility_worker.urls import path_for_log
@@ -306,12 +307,15 @@ class PlaywrightRenderer:
         is_login_url: Callable[[str], bool] = lambda url: False,
         check_password_field: bool = False,
         signed_in: Callable[[], bool] = lambda: False,
+        explore_menus: bool = True,
     ) -> None:
         self.browser = browser
         self.settings = settings
         self.is_login_url = is_login_url
         self.check_password_field = check_password_field
         self.signed_in = signed_in
+        self.explore_menus = explore_menus
+        self.nav_memory = NavMemory()
         self.context: BrowserContext | None = None
         self._gate = asyncio.Condition()
         self._active = 0
@@ -456,9 +460,30 @@ class PlaywrightRenderer:
         html = await page.content()
         if len(html.encode("utf-8", "replace")) > self.settings.max_body_bytes:
             return RenderResult(final_url=final, error_code="too_large")
-        return RenderResult(
-            final_url=final, html=html, posts_blocked=self.browser.posts_blocked(page)
-        )
+        result = RenderResult(final_url=final, html=html)
+        if self.explore_menus:
+            # Read first (above), then click: the page's own HTML is what's
+            # kept; clicking only adds the URLs its menus lead to. A problem
+            # while clicking never costs the page itself.
+            try:
+                nav = await explore(
+                    page,
+                    final,
+                    self.nav_memory,
+                    max_clicks_per_page=self.settings.nav_clicks_per_page,
+                    max_clicks_per_run=self.settings.nav_clicks_per_run,
+                    max_seconds=self.settings.nav_explore_seconds,
+                    nav_timeout=self.settings.browser_nav_timeout,
+                    is_login_url=self.is_login_url,
+                )
+            except Exception as exc:  # the message may hold a URL: type only
+                logger.info("menu exploration stopped on %s (%s)", path_for_log(url), type(exc).__name__)
+            else:
+                result.nav_urls = nav.urls
+                result.nav_actions_skipped = nav.actions_skipped
+                result.nav_unexplored = nav.unexplored
+        result.posts_blocked = self.browser.posts_blocked(page)
+        return result
 
     async def close(self) -> None:
         await self.browser.close()

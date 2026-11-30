@@ -110,6 +110,14 @@ _MESSAGES = {
     "session_expired": (
         "The sign-in expired during the run; {count} pages behind sign-in weren't explored."
     ),
+    "nav_actions_skipped": (
+        "{count} menu items looked like actions (sign out, delete, save and similar), "
+        "so they weren't clicked."
+    ),
+    "nav_unexplored": (
+        "{count} menu items weren't opened because the click limit was reached or they "
+        "couldn't be clicked; add those pages by hand if you need them."
+    ),
     "sign_in_uncertain": (
         "We couldn't confirm the sign-in worked; {count} pages still led to the sign-in page."
     ),
