@@ -1,0 +1,48 @@
+# Defence in depth behind the worker's own SSRF checks (net_guard.py): the
+# crawler may reach DNS, Temporal and the public internet, never cloud
+# metadata, loopback or private ranges. Only enforced where the cluster's
+# CNI supports NetworkPolicy.
+# Applied by hand (kubectl apply -f), not by the Jenkins pipeline, whose RBAC
+# isn't known to cover NetworkPolicy.
+# ponytail: a private CIDR listed in A11Y_ALLOWED_PRIVATE_CIDRS (an internal
+# QA / staging network) must also be allowed here with its own ipBlock, by
+# hand — the two lists aren't generated from one source.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: accessibility-worker-egress
+  namespace: aitestgen
+spec:
+  podSelector:
+    matchLabels:
+      app: accessibility-worker
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - podSelector:
+            matchLabels:
+              app: temporal
+      ports:
+        - protocol: TCP
+          port: 7233
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 100.64.0.0/10
+              - 169.254.0.0/16
+              - 127.0.0.0/8

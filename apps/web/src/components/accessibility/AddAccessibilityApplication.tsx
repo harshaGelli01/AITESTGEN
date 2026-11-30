@@ -35,6 +35,10 @@ const FIELD_ORDER: [string, string][] = [
 function saveErrorMessage(err: unknown): string {
   if (!(err instanceof ApiError)) return "The application couldn't be saved. Check your connection and try again."
   if (err.message === DOMAIN_NOT_APPROVED_CODE) return DOMAIN_NOT_APPROVED_MESSAGE
+  // Nothing was saved: page discovery couldn't start (no accessibility worker).
+  if (err.status === 503 && err.message === 'ACCESSIBILITY_UNAVAILABLE') {
+    return "Page discovery isn't available right now. Try again shortly."
+  }
   // A plain-text detail (e.g. the URL didn't respond) is shown as is; a
   // field-validation list isn't readable, so it gets a general message.
   if (err.status < 500 && typeof err.message === 'string' && !err.message.startsWith('[object')) return err.message
@@ -366,6 +370,7 @@ export function AddAccessibilityApplication({
   const [env, setEnv] = useState('Staging')
   const [url, setUrl] = useState('')
   const [login, setLogin] = useState(true)
+  const [findPages, setFindPages] = useState(true)
   const [loginUrl, setLoginUrl] = useState('')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -453,6 +458,7 @@ export function AddAccessibilityApplication({
         environment: env,
         country: country!.code,
         standards,
+        discovery_required: findPages,
         ...(login
           ? { auth_method: 'standard_login' as const, login_url: loginUrl.trim() || null, username: username.trim(), password }
           : { auth_method: 'none' as const }),
@@ -533,6 +539,23 @@ export function AddAccessibilityApplication({
                 style={{ ...inputStyle(!!show('url')), fontSize: 13, fontFamily: 'var(--font-mono)' }}
               />
               <FieldError id="f-url-err" message={show('url')} />
+            </div>
+            <div style={{ height: 1, background: 'var(--line)' }} />
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={findPages}
+                aria-labelledby="f-find-l"
+                onClick={() => setFindPages((v) => !v)}
+                style={{ position: 'relative', flex: 'none', width: 34, height: 20, marginTop: 1, padding: 0, border: 0, borderRadius: 100, cursor: 'pointer', transition: 'background .2s', background: findPages ? 'var(--accent)' : 'var(--border-2)' }}
+              >
+                <span style={{ position: 'absolute', top: 3, left: findPages ? 17 : 3, width: 14, height: 14, borderRadius: 100, background: '#fff', boxShadow: '0 1px 2px rgba(0,0,0,0.2)', transition: 'left .2s' }} />
+              </button>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                <span id="f-find-l" style={{ fontSize: 13.5, fontWeight: 500, color: 'var(--fg-1)' }}>Find pages automatically</span>
+                <span style={{ fontSize: 12, color: 'var(--fg-4)' }}>Read the sitemap and follow links to list the pages to check.</span>
+              </div>
             </div>
             <div style={{ height: 1, background: 'var(--line)' }} />
             <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>

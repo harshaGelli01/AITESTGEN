@@ -48,6 +48,15 @@ from api.accessibility_access import (
     add_accessibility_application_admin,
     require_accessibility_application,
 )
+from api.accessibility_discovery import (
+    UNAVAILABLE,
+    DiscoveryRead,
+    _get_accessibility_application,
+    accessibility_workers_available,
+    discovery_read,
+    latest_discovery,
+    start_page_discovery,
+)
 
 # Functional Testing's sharing contract and rules, reused unchanged: these
 # helpers only read `organization_id`, `team_id` and `created_by_id`, which an
@@ -117,6 +126,8 @@ class AccessibilityApplicationCreate(BaseModel):
     password: str | None = None
     country: str
     standards: list[str]
+    # "Find pages automatically": start page discovery as soon as it's saved.
+    discovery_required: bool = True
 
     @field_validator("name", "environment", mode="before")
     @classmethod
@@ -191,6 +202,9 @@ class AccessibilityApplicationRead(BaseModel):
     added_by_me: bool = False
     shared_with_me: bool = False
     shared_with_count: int = 0
+    discovery_required: bool = False
+    # The most recent page discovery, if any ("Finding pages" on the list).
+    latest_discovery: DiscoveryRead | None = None
 
 
 def _to_read(
@@ -199,6 +213,7 @@ def _to_read(
     added_by_me, shared_with_me, shared_with_count = accessibility_access_summary(
         session, user, row
     )
+    run = latest_discovery(session, row.id)
     return AccessibilityApplicationRead(
         id=row.external_id,
         name=row.name,
@@ -214,6 +229,8 @@ def _to_read(
         added_by_me=added_by_me,
         shared_with_me=shared_with_me,
         shared_with_count=shared_with_count,
+        discovery_required=row.discovery_required,
+        latest_discovery=discovery_read(run) if run is not None else None,
     )
 
 
@@ -249,6 +266,13 @@ async def create_accessibility_application(
     async with httpx.AsyncClient(follow_redirects=True, timeout=5.0) as client:
         await _main()._check_reachable(client, payload.url)
 
+    # Before any write, like Functional Testing's DISCOVERY_UNAVAILABLE: if page
+    # discovery can't start, nothing is saved (no row, no Vault secret) and the
+    # form keeps what was typed.
+    if payload.discovery_required and not await accessibility_workers_available():
+        logger.warning("accessibility application not added: accessibility worker unavailable")
+        raise HTTPException(status_code=503, detail=UNAVAILABLE)
+
     # No sign-in: nothing to keep secret, so no Vault secret at all.
     secret_ref: SecretRef | None = None
     if payload.auth_method == "standard_login":
@@ -275,6 +299,7 @@ async def create_accessibility_application(
         secret_ref=secret_ref.path if secret_ref else None,
         country=payload.country,
         standards=payload.standards,
+        discovery_required=payload.discovery_required,
     )
     try:
         session.add(row)
@@ -293,7 +318,23 @@ async def create_accessibility_application(
                 )
         raise
     session.refresh(row)
+    if row.discovery_required:
+        # Kept even if the workflow can't start: the run is saved as
+        # failed/worker_unavailable and the application page offers a retry.
+        await start_page_discovery(session, row, user.id)
     return _to_read(session, user, row)
+
+
+@router.get("/applications/{external_id}", response_model=AccessibilityApplicationRead)
+def get_accessibility_application(
+    external_id: uuid.UUID,
+    session: SessionDep,
+    organization_id: CurrentOrgIdDep,
+    user: CurrentUserDep,
+) -> AccessibilityApplicationRead:
+    return _to_read(
+        session, user, _get_accessibility_application(session, organization_id, external_id)
+    )
 
 
 # --- Manage access -----------------------------------------------------------

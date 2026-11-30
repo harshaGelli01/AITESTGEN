@@ -646,6 +646,46 @@ export type AccessibilityApplicationCreate = {
   password?: string
   country: string
   standards: string[]
+  // "Find pages automatically" (defaults to on in the API).
+  discovery_required?: boolean
+}
+
+// One page-discovery run (apps/api/src/api/accessibility_discovery.py).
+export type AccessibilityDiscoveryStatus = 'running' | 'complete' | 'incomplete' | 'cancelled' | 'failed'
+export type AccessibilityDiscoveryRead = {
+  id: string
+  status: AccessibilityDiscoveryStatus
+  stage: 'reading_sitemap' | 'crawling' | 'finishing'
+  pages_visited: number
+  pages_failed: number
+  pages_need_browser: number
+  pages_need_sign_in: number
+  not_visited: number
+  // Plain-language lines, one per limitation; `limitation_codes` in the same order.
+  limitations: string[]
+  limitation_codes: string[]
+  // start_blocked | unreachable | worker_unavailable | error
+  failure_reason: string | null
+  created_at: string
+  finished_at: string | null
+}
+
+export type AccessibilityPageRead = {
+  id: string
+  url: string
+  url_pattern: string
+  title: string | null
+  sources: ('start' | 'sitemap' | 'link' | 'added')[]
+  discovery_method: 'http' | 'manual'
+  strategy_decision: 'HTTP_SUFFICIENT' | 'BROWSER_REQUIRED' | 'BROWSER_RECOMMENDED' | 'FAILED' | null
+  strategy_reason_code: string | null
+  strategy_reason: string | null
+  visit_status: 'visited' | 'not_visited' | 'failed'
+  http_status: number | null
+  fetch_error: string | null
+  included: boolean
+  in_latest_discovery: boolean
+  last_seen_at: string | null
 }
 
 export type AccessibilityApplicationRead = {
@@ -664,6 +704,8 @@ export type AccessibilityApplicationRead = {
   added_by_me: boolean
   shared_with_me: boolean
   shared_with_count: number
+  discovery_required: boolean
+  latest_discovery: AccessibilityDiscoveryRead | null
 }
 
 export const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000'
@@ -757,6 +799,29 @@ export const api = {
   createApplication: (payload: ApplicationCreate) =>
     request<ApplicationRead>('/applications', { method: 'POST', body: JSON.stringify(payload) }),
   listAccessibilityApplications: () => request<AccessibilityApplicationRead[]>('/accessibility/applications'),
+  getAccessibilityApplication: (id: string) =>
+    request<AccessibilityApplicationRead>(`/accessibility/applications/${id}`),
+  // Page discovery.
+  findAccessibilityPages: (id: string) =>
+    request<AccessibilityDiscoveryRead>(`/accessibility/applications/${id}/discoveries`, { method: 'POST' }),
+  getLatestAccessibilityDiscovery: (id: string) =>
+    request<AccessibilityDiscoveryRead | null>(`/accessibility/applications/${id}/discoveries/latest`),
+  stopAccessibilityDiscovery: (id: string, runId: string) =>
+    request<AccessibilityDiscoveryRead>(`/accessibility/applications/${id}/discoveries/${runId}/cancel`, {
+      method: 'POST',
+    }),
+  listAccessibilityPages: (id: string) =>
+    request<AccessibilityPageRead[]>(`/accessibility/applications/${id}/pages?view=all`),
+  setAccessibilityPageIncluded: (id: string, pageId: string, included: boolean) =>
+    request<AccessibilityPageRead>(`/accessibility/applications/${id}/pages/${pageId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ included }),
+    }),
+  addAccessibilityPage: (id: string, url: string) =>
+    request<AccessibilityPageRead>(`/accessibility/applications/${id}/pages`, {
+      method: 'POST',
+      body: JSON.stringify({ url }),
+    }),
   createAccessibilityApplication: (payload: AccessibilityApplicationCreate) =>
     request<AccessibilityApplicationRead>('/accessibility/applications', {
       method: 'POST',

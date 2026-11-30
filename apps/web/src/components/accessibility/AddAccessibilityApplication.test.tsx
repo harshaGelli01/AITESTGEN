@@ -85,8 +85,31 @@ describe('AddAccessibilityApplication', () => {
       environment: 'Staging',
       country: 'DE',
       standards: ['wcag22'],
+      discovery_required: true,
       auth_method: 'none',
     })
+  })
+
+  it('Find pages automatically can be switched off', async () => {
+    const create = vi.spyOn(api, 'createAccessibilityApplication').mockResolvedValue(SAVED)
+    renderForm()
+    fillValid()
+    const toggle = screen.getByRole('switch', { name: 'Find pages automatically' })
+    expect(toggle).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(toggle)
+    fireEvent.click(screen.getByRole('button', { name: 'Add Application' }))
+    await waitFor(() => expect(create).toHaveBeenCalled())
+    expect(create.mock.calls[0][0]).toMatchObject({ discovery_required: false })
+  })
+
+  it('page discovery being unavailable keeps the form and what was typed', async () => {
+    vi.spyOn(api, 'createAccessibilityApplication').mockRejectedValue(new ApiError('ACCESSIBILITY_UNAVAILABLE', 503))
+    const { onSaved } = renderForm()
+    fillValid()
+    fireEvent.click(screen.getByRole('button', { name: 'Add Application' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent("Page discovery isn't available right now. Try again shortly.")
+    expect(screen.getByLabelText(/Application name/)).toHaveValue('Claims Portal')
+    expect(onSaved).not.toHaveBeenCalled()
   })
 
   it('sends the sign-in details when sign-in is on', async () => {

@@ -143,6 +143,7 @@ from api.activity import (
     record_activity,
 )
 from api.accessibility import router as accessibility_router
+from api.accessibility_discovery import router as accessibility_discovery_router
 from api.accessibility_access import retire_personal_accessibility_applications
 from api.activity import router as activity_router
 from api.organization_limits import enforce_changed
@@ -283,6 +284,7 @@ app.include_router(explorer_router)
 app.include_router(authoring_router)
 # Accessibility Testing module — its own applications (accessibility.py).
 app.include_router(accessibility_router)
+app.include_router(accessibility_discovery_router)
 # Public "Connect with our team" enquiry form (contact.py).
 app.include_router(contact_router)
 

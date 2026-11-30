@@ -37,6 +37,12 @@ data:
   # "Connect with our team" enquiries go to these addresses (comma-separated).
   CONTACT_TEAM_EMAIL: "harsha.gelli@wavemaker.com,pavan.kumar@wavemaker.com,sailaja.poranki@wavemaker.com"
   SCHEDULE_DEFAULT_TIME_ZONE: "Asia/Kolkata"
+  # Accessibility page discovery (apps/workers/accessibility, settings.py).
+  # Private networks are refused unless listed here (comma-separated CIDRs,
+  # e.g. an internal QA network); loopback and cloud metadata are always refused.
+  A11Y_ALLOWED_PRIVATE_CIDRS: ""
+  A11Y_DISCOVERY_MAX_PAGES: "100"
+  A11Y_DISCOVERY_MAX_MINUTES: "15"
   # Record and Play — the `api` Deployment picks this up automatically via
   # its existing `envFrom: configMapRef` (no separate env entry needed
   # there). Points at 11-recording-worker-ingress.yaml's own host; flip to

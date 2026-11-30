@@ -116,6 +116,7 @@ export function AccessibilityApplications({
   onAdd,
   onRetry,
   onChanged,
+  onOpen,
 }: {
   apps: AccessibilityApplicationRead[] | null
   loadFailed: boolean
@@ -125,6 +126,8 @@ export function AccessibilityApplications({
   onRetry: () => void
   /** After a Manage access change, so the row's sharing state refreshes. */
   onChanged: () => void
+  /** Opens the application's page (its pages to check). */
+  onOpen: (app: AccessibilityApplicationRead) => void
 }) {
   const table = contentWidth >= 820
 
@@ -184,11 +187,24 @@ export function AccessibilityApplications({
             }}
           >
             <span style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 }}>
-              <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--fg)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.name}</span>
+              <button
+                type="button"
+                onClick={() => onOpen(a)}
+                className="a11y-crumb"
+                style={{ alignSelf: 'flex-start', maxWidth: '100%', padding: 0, border: 0, background: 'none', textAlign: 'left', fontFamily: 'inherit', fontSize: 14, fontWeight: 600, color: 'var(--fg)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer' }}
+              >
+                {a.name}
+              </button>
               <span title={a.url} style={{ fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--fg-4)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {a.url}
               </span>
               {provenance(a) && <span style={{ fontSize: 12, color: 'var(--fg-4)' }}>{provenance(a)}</span>}
+              {a.latest_discovery?.status === 'running' && (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--accent)' }}>
+                  Finding pages
+                  <BouncingDots size={3} />
+                </span>
+              )}
             </span>
             <span style={{ fontSize: 13, color: 'var(--fg-2)' }}>{table ? a.environment : `Environment: ${a.environment}`}</span>
             <span style={{ fontSize: 13, color: 'var(--fg-2)' }}>{table ? (COUNTRY_NAME[a.country] ?? a.country) : `Country: ${COUNTRY_NAME[a.country] ?? a.country}`}</span>

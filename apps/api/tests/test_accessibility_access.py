@@ -64,6 +64,15 @@ def _accessibility_domains_approved(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         accessibility_api, "require_approved_domain", lambda session, organization_id, url: None
     )
+    # Page discovery starts on create: no Temporal in these tests.
+    async def _available() -> bool:
+        return True
+
+    async def _started(run_external_id: object) -> None:
+        return None
+
+    monkeypatch.setattr(accessibility_api, "accessibility_workers_available", _available)
+    monkeypatch.setattr("api.accessibility_discovery.start_discovery_workflow", _started)
 
 
 PEOPLE = (

@@ -6,7 +6,7 @@ import { AccessibilityModule } from './AccessibilityModule'
 const USER = { name: 'Ada Lovelace', email: 'ada@example.com', role: 'super_admin' } as UserRead
 
 const APP: AccessibilityApplicationRead = {
-  id: 'a11y-1',
+  id: '6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b',
   name: 'Claims Portal',
   url: 'https://claims.example.com/',
   login_url: null,
@@ -20,6 +20,8 @@ const APP: AccessibilityApplicationRead = {
   added_by_me: true,
   shared_with_me: false,
   shared_with_count: 0,
+  discovery_required: true,
+  latest_discovery: null,
 }
 
 beforeEach(() => {
@@ -91,8 +93,11 @@ describe('AccessibilityModule', () => {
     expect(await screen.findByText('No applications yet')).toBeInTheDocument()
   })
 
-  it('Add application opens the form under Applications, and saving lands on the list', async () => {
+  it("Add application opens the form under Applications, and saving opens the application's page", async () => {
     vi.spyOn(api, 'createAccessibilityApplication').mockResolvedValue(APP)
+    vi.spyOn(api, 'getAccessibilityApplication').mockResolvedValue(APP)
+    vi.spyOn(api, 'getLatestAccessibilityDiscovery').mockResolvedValue(null)
+    vi.spyOn(api, 'listAccessibilityPages').mockResolvedValue([])
     renderModule()
     fireEvent.click(screen.getByRole('button', { name: 'Add application' }))
     expect(screen.getByRole('heading', { name: 'Add Application' })).toBeInTheDocument()
@@ -107,9 +112,8 @@ describe('AccessibilityModule', () => {
     fireEvent.mouseDown(screen.getByRole('option', { name: /United States/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Add Application' }))
 
-    const list = await screen.findByRole('list', { name: 'Applications' })
-    expect(within(list).getByText('Claims Portal')).toBeInTheDocument()
-    expect(window.location.pathname).toBe('/accessibility/applications')
+    expect(await screen.findByRole('heading', { name: 'Pages to check' })).toBeInTheDocument()
+    expect(window.location.pathname).toBe(`/accessibility/applications/${APP.id}`)
     expect(screen.getByText('Added Claims Portal')).toBeInTheDocument()
   })
 
@@ -138,7 +142,7 @@ describe('AccessibilityModule', () => {
     expect(await screen.findByText('Added by you')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'More options for Claims Portal' }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Manage access' }))
-    await waitFor(() => expect(listAccessibilityAccess).toHaveBeenCalledWith('a11y-1'))
+    await waitFor(() => expect(listAccessibilityAccess).toHaveBeenCalledWith(APP.id))
     expect(listAccess).not.toHaveBeenCalled()
   })
 

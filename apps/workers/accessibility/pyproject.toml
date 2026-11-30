@@ -1,0 +1,32 @@
+[project]
+name = "accessibility-worker"
+version = "0.1.0"
+description = "apps/workers/accessibility — Temporal worker for the Accessibility module's page discovery (HTTP-first; no browser in Release 1)"
+requires-python = ">=3.14"
+dependencies = [
+    "temporalio>=1.9",
+    "workflows",
+    "domain",
+    "safety-classifier",
+    "sqlmodel>=0.0.24",
+    "psycopg[binary]>=3.2",
+    "httpx>=0.28",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+]
+
+[tool.uv.sources]
+workflows = { workspace = true }
+domain = { workspace = true }
+safety-classifier = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/accessibility_worker"]

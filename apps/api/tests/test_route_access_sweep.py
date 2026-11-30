@@ -100,6 +100,7 @@ ACCESS_MARKERS = (
     "_managed_accessibility_application(",
     "require_accessibility_application(",
     "accessibility_visibility_clause(",
+    "_get_accessibility_application(",
     "require_application(",
     "visibility_clause(",
     "admin_clause(",

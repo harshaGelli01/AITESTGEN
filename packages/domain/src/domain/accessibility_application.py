@@ -79,6 +79,10 @@ class AccessibilityApplication(SQLModel, table=True):
         ),
     )
     created_by_name: str | None = Field(default=None)
+    # Find pages automatically when the application is added (the Add form's
+    # switch). Rows from before page discovery existed are False, so nothing
+    # starts for them by surprise.
+    discovery_required: bool = Field(default=True)
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(UTC),
         sa_column=Column(DateTime(timezone=True), nullable=False),

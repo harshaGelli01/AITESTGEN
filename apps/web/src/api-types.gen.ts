@@ -1131,6 +1131,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/accessibility/applications/{external_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Accessibility Application */
+        get: operations["get_accessibility_application_accessibility_applications__external_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/accessibility/applications/{external_id}/access": {
         parameters: {
             query?: never;
@@ -1186,6 +1203,96 @@ export interface paths {
         head?: never;
         /** Change Accessibility Access Role */
         patch: operations["change_accessibility_access_role_accessibility_applications__external_id__access__email__patch"];
+        trace?: never;
+    };
+    "/accessibility/applications/{external_id}/discoveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Find Pages */
+        post: operations["find_pages_accessibility_applications__external_id__discoveries_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accessibility/applications/{external_id}/discoveries/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Latest Discovery */
+        get: operations["get_latest_discovery_accessibility_applications__external_id__discoveries_latest_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accessibility/applications/{external_id}/discoveries/{run_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop Finding Pages */
+        post: operations["stop_finding_pages_accessibility_applications__external_id__discoveries__run_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accessibility/applications/{external_id}/pages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Pages */
+        get: operations["list_pages_accessibility_applications__external_id__pages_get"];
+        put?: never;
+        /**
+         * Add Page
+         * @description A page discovery didn't find. Same origin as the application and on an
+         *     approved domain; a page already listed is returned as it is.
+         */
+        post: operations["add_page_accessibility_applications__external_id__pages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accessibility/applications/{external_id}/pages/{page_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Set Page Included */
+        patch: operations["set_page_included_accessibility_applications__external_id__pages__page_id__patch"];
         trace?: never;
     };
     "/contact": {
@@ -2756,6 +2863,11 @@ export interface components {
             country: string;
             /** Standards */
             standards: string[];
+            /**
+             * Discovery Required
+             * @default true
+             */
+            discovery_required: boolean;
         };
         /**
          * AccessibilityApplicationRead
@@ -2805,6 +2917,12 @@ export interface components {
              * @default 0
              */
             shared_with_count: number;
+            /**
+             * Discovery Required
+             * @default false
+             */
+            discovery_required: boolean;
+            latest_discovery?: components["schemas"]["DiscoveryRead"] | null;
         };
         /** ActivityItemRead */
         ActivityItemRead: {
@@ -3285,6 +3403,41 @@ export interface components {
             reachable: boolean;
             /** Detail */
             detail?: string | null;
+        };
+        /** DiscoveryRead */
+        DiscoveryRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Status */
+            status: string;
+            /** Stage */
+            stage: string;
+            /** Pages Visited */
+            pages_visited: number;
+            /** Pages Failed */
+            pages_failed: number;
+            /** Pages Need Browser */
+            pages_need_browser: number;
+            /** Pages Need Sign In */
+            pages_need_sign_in: number;
+            /** Not Visited */
+            not_visited: number;
+            /** Limitations */
+            limitations: string[];
+            /** Limitation Codes */
+            limitation_codes: string[];
+            /** Failure Reason */
+            failure_reason: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Finished At */
+            finished_at: string | null;
         };
         /** DomainApplicationRead */
         DomainApplicationRead: {
@@ -4006,6 +4159,52 @@ export interface components {
             last_discovery_started_at: string | null;
             /** Journey Count */
             journey_count: number;
+        };
+        /** PageAdd */
+        PageAdd: {
+            /** Url */
+            url: string;
+        };
+        /** PageInclude */
+        PageInclude: {
+            /** Included */
+            included: boolean;
+        };
+        /** PageRead */
+        PageRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Url */
+            url: string;
+            /** Url Pattern */
+            url_pattern: string;
+            /** Title */
+            title: string | null;
+            /** Sources */
+            sources: string[];
+            /** Discovery Method */
+            discovery_method: string;
+            /** Strategy Decision */
+            strategy_decision: string | null;
+            /** Strategy Reason Code */
+            strategy_reason_code: string | null;
+            /** Strategy Reason */
+            strategy_reason: string | null;
+            /** Visit Status */
+            visit_status: string;
+            /** Http Status */
+            http_status: number | null;
+            /** Fetch Error */
+            fetch_error: string | null;
+            /** Included */
+            included: boolean;
+            /** In Latest Discovery */
+            in_latest_discovery: boolean;
+            /** Last Seen At */
+            last_seen_at: string | null;
         };
         /** QuestionRead */
         QuestionRead: {
@@ -7793,6 +7992,39 @@ export interface operations {
             };
         };
     };
+    get_accessibility_application_accessibility_applications__external_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                external_id: string;
+            };
+            cookie?: {
+                session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessibilityApplicationRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_accessibility_access_accessibility_applications__external_id__access_get: {
         parameters: {
             query?: never;
@@ -7955,6 +8187,216 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccessEntryRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    find_pages_accessibility_applications__external_id__discoveries_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                external_id: string;
+            };
+            cookie?: {
+                session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoveryRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_latest_discovery_accessibility_applications__external_id__discoveries_latest_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                external_id: string;
+            };
+            cookie?: {
+                session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoveryRead"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_finding_pages_accessibility_applications__external_id__discoveries__run_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                external_id: string;
+                run_id: string;
+            };
+            cookie?: {
+                session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoveryRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_pages_accessibility_applications__external_id__pages_get: {
+        parameters: {
+            query?: {
+                view?: "included" | "excluded" | "not_visited" | "all";
+            };
+            header?: never;
+            path: {
+                external_id: string;
+            };
+            cookie?: {
+                session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_page_accessibility_applications__external_id__pages_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                external_id: string;
+            };
+            cookie?: {
+                session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PageAdd"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_page_included_accessibility_applications__external_id__pages__page_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                external_id: string;
+                page_id: string;
+            };
+            cookie?: {
+                session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PageInclude"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageRead"];
                 };
             };
             /** @description Validation Error */

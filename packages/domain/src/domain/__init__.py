@@ -24,6 +24,12 @@ Schedule) and `TestRun.schedule_id`.
 
 from domain.accessibility_application import AccessibilityApplication
 from domain.accessibility_application_member import AccessibilityApplicationMember
+from domain.accessibility_page import AccessibilityPage
+from domain.accessibility_page_discovery import (
+    A11Y_DISCOVERY_ACTIVE_STATUSES,
+    A11Y_DISCOVERY_FINAL_STATUSES,
+    AccessibilityPageDiscovery,
+)
 from domain.action import Action
 from domain.activity_event import ActivityCategory, ActivityEvent, ActivityOutcome
 from domain.api_endpoint import ApiEndpoint
@@ -131,6 +137,10 @@ from domain.workspace_settings import (
 __all__ = [
     "AccessibilityApplication",
     "AccessibilityApplicationMember",
+    "AccessibilityPage",
+    "AccessibilityPageDiscovery",
+    "A11Y_DISCOVERY_ACTIVE_STATUSES",
+    "A11Y_DISCOVERY_FINAL_STATUSES",
     "WorkspaceSettings",
     "settings_for_application",
     "settings_for_person",
