@@ -187,9 +187,11 @@ function EditRoleDialog({
 }) {
   const [role, setRole] = useState<Role>(member.role)
   const [busy, setBusy] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  // Turning a Super Admin into a User takes team access away, so it is confirmed first.
+  const demoting = member.role === 'super_admin' && role !== 'super_admin'
 
-  async function submit(event: React.FormEvent) {
-    event.preventDefault()
+  async function change() {
     setBusy(true)
     try {
       await api.changeTeamMemberRole(member.email, role)
@@ -199,6 +201,30 @@ function EditRoleDialog({
     } finally {
       setBusy(false)
     }
+  }
+
+  function submit(event: React.FormEvent) {
+    event.preventDefault()
+    if (demoting) setConfirming(true)
+    else void change()
+  }
+
+  if (confirming) {
+    return (
+      <EnvironmentModal
+        title={`Change ${member.name} to User?`}
+        subtitle={member.email}
+        onClose={onClose}
+        maxWidth={480}
+        footer={<ModalActions onCancel={onClose} submitLabel="Change to User" busyLabel="Changing" busy={busy} danger type="button" onSubmit={() => void change()} />}
+      >
+        <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, color: 'var(--fg-2)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <li>{member.name} will no longer be a Super Admin.</li>
+          <li>They lose access to team applications they added or were shared on. Those stay with their team and its Team Admins.</li>
+          <li>They keep their personal workspace and personal applications.</li>
+        </ul>
+      </EnvironmentModal>
+    )
   }
 
   return (
@@ -376,7 +402,7 @@ export function TeamMembers({ user }: { user: UserRead }) {
     api
       .listTeam()
       .then(setMembers)
-      .catch((err) => setError(err instanceof ApiError ? err.message : 'Failed to load team members.'))
+      .catch((err) => setError(err instanceof ApiError ? err.message : 'Failed to load users.'))
   }
 
   useEffect(refresh, [])
@@ -394,7 +420,7 @@ export function TeamMembers({ user }: { user: UserRead }) {
           style={{ display: 'inline-flex', alignItems: 'center', gap: 8, height: 34, padding: '0 16px', borderRadius: 8, background: 'var(--accent)', color: '#fff', fontSize: 13.5, fontWeight: 600, cursor: 'pointer', boxShadow: 'var(--accent-glow)', border: 'none', whiteSpace: 'nowrap' }}
         >
           <FontAwesomeIcon icon={faUserPlus} style={{ fontSize: 13 }} />
-          Invite member
+          Invite user
         </button>
       </div>
 
@@ -406,7 +432,7 @@ export function TeamMembers({ user }: { user: UserRead }) {
 
       <div style={{ background: 'linear-gradient(180deg,rgba(255,255,255,0.92),rgba(255,255,255,0.74))', backdropFilter: 'blur(16px) saturate(1.25)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden', boxShadow: 'var(--panel-shadow)' }}>
         <div style={{ display: 'grid', gridTemplateColumns: COLUMNS, gap: 12, padding: '12px 20px', background: 'var(--panel-2)', borderBottom: '1px solid var(--border)' }}>
-          <div style={{ fontSize: 10.5, fontWeight: 600, letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--fg-4)' }}>Member</div>
+          <div style={{ fontSize: 10.5, fontWeight: 600, letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--fg-4)' }}>User</div>
           <div style={{ fontSize: 10.5, fontWeight: 600, letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--fg-4)' }}>Last active</div>
           <div style={{ fontSize: 10.5, fontWeight: 600, letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--fg-4)' }}>Teams</div>
           <div style={{ fontSize: 10.5, fontWeight: 600, letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--fg-4)' }}>Role</div>
