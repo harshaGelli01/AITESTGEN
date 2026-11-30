@@ -94,19 +94,54 @@ async def cancel_discovery_workflow(run_external_id: uuid.UUID) -> bool:
 _MESSAGES = {
     "max_pages": "Stopped at the page limit; {count} more links weren't checked.",
     "max_duration": "Stopped at the time limit; {count} more links weren't checked.",
-    "needs_browser": "{count} pages need a browser to explore; browser discovery isn't available yet.",
-    "sign_in_required": "{count} pages are behind sign-in; signed-in discovery isn't available yet.",
-    "site_is_spa": "This app builds its pages with JavaScript, so most of it can't be found yet.",
+    "needs_browser": "{count} pages need a browser to explore and weren't opened in one.",
+    "sign_in_required": "{count} pages are behind sign-in and couldn't be reached.",
+    "site_is_spa": "This app builds its pages with JavaScript, so most of it couldn't be found.",
     "pages_failed": "{count} pages couldn't be loaded.",
     "sitemap_unreadable": "The sitemap couldn't be read.",
     "not_visited_overflow": "More links were found than could be listed ({count} not listed).",
     "stopped_by_error": "Discovery stopped because of an error; the pages found so far are kept.",
+    "browser_failed": "{count} pages couldn't be opened in the browser.",
+    "browser_unavailable": "The browser couldn't start, so {count} pages weren't explored.",
+    "browser_post_blocked": (
+        "{count} pages tried to send data while loading. We blocked it to keep discovery "
+        "read-only, so their links may be incomplete."
+    ),
+    "session_expired": (
+        "The sign-in expired during the run; {count} pages behind sign-in weren't explored."
+    ),
+    "sign_in_uncertain": (
+        "We couldn't confirm the sign-in worked; {count} pages still led to the sign-in page."
+    ),
+}
+_BUDGET_MESSAGES = {
+    "pages": "{count} pages needed a browser but the browser page limit was reached.",
+    "time": "{count} pages needed a browser but the browser time limit was reached.",
+}
+# Keyed by the fixed reason code the worker stores — never page or credential text.
+_SIGN_IN_FAILED_MESSAGES = {
+    "credentials_rejected": (
+        "Couldn't sign in with the saved details. Check them in Settings, then find pages again."
+    ),
+    "login_form_not_found": "No sign-in form was found at the login URL. Check it in Settings.",
+    "blocked": "Sign-in needs a site that isn't an approved domain.",
+    "timeout": "Sign-in took too long.",
 }
 
 
 def limitation_message(item: dict) -> str:
-    template = _MESSAGES.get(str(item.get("code")), "Discovery was cut short.")
-    return template.format(count=item.get("count", 0))
+    code = str(item.get("code"))
+    count = item.get("count", 0)
+    if code == "browser_budget":
+        return _BUDGET_MESSAGES.get(str(item.get("cause")), _BUDGET_MESSAGES["time"]).format(
+            count=count
+        )
+    if code == "sign_in_failed":
+        return _SIGN_IN_FAILED_MESSAGES.get(
+            str(item.get("reason")), _SIGN_IN_FAILED_MESSAGES["credentials_rejected"]
+        )
+    template = _MESSAGES.get(code, "Discovery was cut short.")
+    return template.format(count=count)
 
 
 class DiscoveryRead(BaseModel):
@@ -118,6 +153,9 @@ class DiscoveryRead(BaseModel):
     pages_need_browser: int
     pages_need_sign_in: int
     not_visited: int
+    pages_rendered: int
+    # signed_in | signed_in_browser_only | uncertain | failed; None = no sign-in.
+    sign_in_status: str | None
     limitations: list[str]
     limitation_codes: list[str]
     failure_reason: str | None
@@ -135,6 +173,8 @@ def discovery_read(run: AccessibilityPageDiscovery) -> DiscoveryRead:
         pages_need_browser=run.pages_need_browser,
         pages_need_sign_in=run.pages_need_sign_in,
         not_visited=run.not_visited,
+        pages_rendered=run.pages_rendered,
+        sign_in_status=run.sign_in_status,
         limitations=[limitation_message(item) for item in run.limitations],
         limitation_codes=[str(item.get("code")) for item in run.limitations],
         failure_reason=run.failure_reason,
@@ -166,6 +206,8 @@ class PageRead(BaseModel):
     visit_status: str
     http_status: int | None
     fetch_error: str | None
+    # rendered | failed | skipped_budget, or None when it never needed a browser.
+    browser_status: str | None
     included: bool
     # False when the latest finished discovery didn't come across it.
     in_latest_discovery: bool
@@ -186,6 +228,7 @@ def _page_read(page: AccessibilityPage, latest_id: uuid.UUID | None) -> PageRead
         visit_status=page.visit_status,
         http_status=page.http_status,
         fetch_error=page.fetch_error,
+        browser_status=page.browser_status,
         included=page.included,
         in_latest_discovery=latest_id is None
         or page.discovery_method == "manual"

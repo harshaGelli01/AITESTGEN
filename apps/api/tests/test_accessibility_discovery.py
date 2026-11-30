@@ -5,6 +5,7 @@ Temporal is replaced by fakes (the worker's own tests cover the crawl).
 Requires PostgreSQL + Vault (dev-mode), skip-cleanly like the other API tests.
 """
 
+import json
 import uuid
 
 import hvac
@@ -254,6 +255,43 @@ def test_latest_turns_limitations_into_messages(temporal: FakeTemporal) -> None:
     assert latest["limitation_codes"] == ["max_pages", "needs_browser"]
     assert latest["limitations"][0] == "Stopped at the page limit; 37 more links weren't checked."
     assert "12 pages need a browser" in latest["limitations"][1]
+    assert "isn't available yet" not in latest["limitations"][1]
+
+
+def test_browser_and_sign_in_limitations_read_plainly(temporal: FakeTemporal) -> None:
+    client, _ = _client()
+    app_id = _added(client)
+    with Session(engine) as session:
+        application = _app_row(app_id)
+        session.add(
+            AccessibilityPageDiscovery(
+                organization_id=application.organization_id,
+                application_id=application.id,
+                status="incomplete",
+                pages_rendered=8,
+                sign_in_status="failed",
+                limitations=[
+                    {"code": "browser_budget", "count": 5, "cause": "pages"},
+                    {"code": "browser_budget", "count": 2, "cause": "time"},
+                    {"code": "browser_post_blocked", "count": 3},
+                    {"code": "sign_in_failed", "reason": "login_form_not_found"},
+                    # An unknown reason never echoes stored text back.
+                    {"code": "sign_in_failed", "reason": "<script>x</script>"},
+                ],
+            )
+        )
+        session.commit()
+
+    latest = client.get(f"/accessibility/applications/{app_id}/discoveries/latest").json()
+
+    assert (latest["pages_rendered"], latest["sign_in_status"]) == (8, "failed")
+    messages = latest["limitations"]
+    assert "browser page limit" in messages[0] and messages[0].startswith("5 pages")
+    assert "browser time limit" in messages[1]
+    assert "blocked it to keep discovery read-only" in messages[2]
+    assert messages[3] == "No sign-in form was found at the login URL. Check it in Settings."
+    assert "Couldn't sign in with the saved details" in messages[4]
+    assert "<script>" not in " ".join(messages)
 
 
 def test_stop_cancels_the_workflow_or_the_run_itself(temporal: FakeTemporal) -> None:
@@ -385,3 +423,175 @@ def test_adding_a_page_by_hand(temporal: FakeTemporal, monkeypatch: pytest.Monke
 
     assert client.post(base, json={"url": "https://other.example.com/x"}).status_code == 422
     assert client.post(base, json={"url": "mailto:a@b.c"}).status_code == 422
+
+
+# --- sign-in settings ------------------------------------------------------------
+
+
+SIGN_IN = {
+    "auth_method": "standard_login",
+    "login_url": "https://staging.example.com/login",
+    "username": "tester@example.com",
+    "password": "first-secret",
+}
+
+
+def _saved(app_id: str) -> dict:
+    row = _app_row(app_id)
+    assert row.secret_ref is not None
+    return json.loads(VaultSecretsClient().resolve(SecretRef(path=row.secret_ref)))
+
+
+def _member_client(app_id: str, role: str) -> TestClient:
+    email = f"a11y-{role}-{uuid.uuid4().hex[:6]}@example.com"
+    application = _app_row(app_id)
+    with Session(engine) as session:
+        person = PlatformUser(
+            organization_id=application.organization_id,
+            email=email,
+            name=role.title(),
+            hashed_password=hash_password("pw"),
+            role="standard_user",
+        )
+        session.add(person)
+        session.flush()
+        session.add(
+            AccessibilityApplicationMember(
+                application_id=application.id, user_id=person.id, role=role
+            )
+        )
+        session.commit()
+    member = TestClient(app)
+    member.post("/auth/login", json={"email": email, "password": "pw"})
+    return member
+
+
+def test_sign_in_details_never_include_the_password(temporal: FakeTemporal) -> None:
+    client, _ = _client()
+    app_id = _added(client, **SIGN_IN)
+
+    body = client.get(f"/accessibility/applications/{app_id}/sign-in").json()
+
+    assert body == {
+        "requires_sign_in": True,
+        "login_url": "https://staging.example.com/login",
+        "username": "tester@example.com",
+        "password_saved": True,
+    }
+    assert "first-secret" not in json.dumps(body)
+
+
+def test_only_the_fields_sent_change_and_a_blank_password_keeps_the_saved_one(
+    temporal: FakeTemporal,
+) -> None:
+    client, _ = _client()
+    app_id = _added(client, **SIGN_IN)
+    path_before = _app_row(app_id).secret_ref
+
+    renamed = client.patch(
+        f"/accessibility/applications/{app_id}/sign-in",
+        json={"username": "other@example.com", "password": "  "},
+    )
+    assert renamed.status_code == 200
+    assert _saved(app_id) == {"username": "other@example.com", "password": "first-secret"}
+
+    client.patch(
+        f"/accessibility/applications/{app_id}/sign-in", json={"password": "second-secret"}
+    )
+    assert _saved(app_id) == {"username": "other@example.com", "password": "second-secret"}
+    row = _app_row(app_id)
+    assert row.secret_ref == path_before  # updated in place, nothing orphaned
+    assert row.login_url == "https://staging.example.com/login"  # not sent: unchanged
+    assert "second-secret" not in renamed.text
+
+
+def test_turning_sign_in_on_and_off_manages_the_secret(temporal: FakeTemporal) -> None:
+    client, _ = _client()
+    app_id = _added(client)  # no sign-in, so no secret
+    assert _app_row(app_id).secret_ref is None
+    url = f"/accessibility/applications/{app_id}/sign-in"
+
+    missing = client.patch(url, json={"requires_sign_in": True, "username": "u@example.com"})
+    assert missing.status_code == 422 and _app_row(app_id).secret_ref is None
+
+    on = client.patch(
+        url, json={"requires_sign_in": True, "username": "u@example.com", "password": "pw-1"}
+    )
+    assert on.json()["requires_sign_in"] is True
+    secret_ref = _app_row(app_id).secret_ref
+    assert _saved(app_id) == {"username": "u@example.com", "password": "pw-1"}
+
+    off = client.patch(url, json={"requires_sign_in": False})
+    assert off.json() == {
+        "requires_sign_in": False,
+        "login_url": None,
+        "username": None,
+        "password_saved": False,
+    }
+    row = _app_row(app_id)
+    assert (row.auth_method, row.secret_ref, row.login_url) == ("none", None, None)
+    with pytest.raises(hvac.exceptions.InvalidPath):
+        VaultSecretsClient().resolve(SecretRef(path=secret_ref))  # type: ignore[arg-type]
+
+
+def test_sign_in_cannot_change_while_discovery_runs(temporal: FakeTemporal) -> None:
+    client, _ = _client()
+    app_id = _added(client, **SIGN_IN)
+    client.post(f"/accessibility/applications/{app_id}/discoveries")
+
+    response = client.patch(
+        f"/accessibility/applications/{app_id}/sign-in", json={"password": "new"}
+    )
+
+    assert (response.status_code, response.json()["detail"]) == (409, "DISCOVERY_RUNNING")
+    assert _saved(app_id)["password"] == "first-secret"
+
+
+def test_saving_sign_in_details_starts_no_discovery(temporal: FakeTemporal) -> None:
+    client, _ = _client()
+    app_id = _added(client, **SIGN_IN)
+    started = list(temporal.started)
+
+    client.patch(f"/accessibility/applications/{app_id}/sign-in", json={"password": "new-one"})
+
+    assert temporal.started == started
+    assert _runs(app_id) == []
+
+
+def test_only_app_admins_change_sign_in(temporal: FakeTemporal) -> None:
+    owner, _ = _client()
+    app_id = _added(owner, **SIGN_IN)
+    for role in ("viewer", "contributor"):
+        member = _member_client(app_id, role)
+        assert member.get(f"/accessibility/applications/{app_id}/sign-in").status_code == 200
+        response = member.patch(
+            f"/accessibility/applications/{app_id}/sign-in", json={"password": "x"}
+        )
+        assert response.status_code == 403, role
+    other, _ = _client()
+    assert other.get(f"/accessibility/applications/{app_id}/sign-in").status_code == 404
+    assert (
+        other.patch(
+            f"/accessibility/applications/{app_id}/sign-in", json={"password": "x"}
+        ).status_code
+        == 404
+    )
+    assert _saved(app_id)["password"] == "first-secret"
+
+
+def test_a_login_url_outside_the_approved_domains_is_refused(
+    temporal: FakeTemporal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from api.approved_domains import require_approved_domain
+
+    client, _ = _client()
+    app_id = _added(client, **SIGN_IN)
+    monkeypatch.setattr(accessibility_api, "require_approved_domain", require_approved_domain)
+
+    response = client.patch(
+        f"/accessibility/applications/{app_id}/sign-in",
+        json={"login_url": "https://login.elsewhere.test/login"},
+    )
+
+    assert (response.status_code, response.json()["detail"]) == (403, "DOMAIN_NOT_APPROVED")
+    assert _app_row(app_id).login_url == "https://staging.example.com/login"

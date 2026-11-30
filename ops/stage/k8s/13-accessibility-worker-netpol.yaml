@@ -1,7 +1,11 @@
-# Defence in depth behind the worker's own SSRF checks (net_guard.py): the
-# crawler may reach DNS, Temporal and the public internet, never cloud
-# metadata, loopback or private ranges. Only enforced where the cluster's
-# CNI supports NetworkPolicy.
+# Defence in depth behind the worker's own SSRF checks (net_guard.py, and
+# the browser's egress proxy): the worker may reach DNS, Temporal, Vault
+# (for a sign-in app's saved credentials) and the public internet, never
+# cloud metadata, loopback or private ranges. Postgres is reached through
+# the public-internet rule: POSTGRES_HOST is a public address today. If it
+# ever moves to a private address, add one ipBlock rule for exactly that
+# address (/32) and its port — never a whole private range. Only enforced
+# where the cluster's CNI supports NetworkPolicy.
 # Applied by hand (kubectl apply -f), not by the Jenkins pipeline, whose RBAC
 # isn't known to cover NetworkPolicy.
 # ponytail: a private CIDR listed in A11Y_ALLOWED_PRIVATE_CIDRS (an internal
@@ -36,6 +40,14 @@ spec:
       ports:
         - protocol: TCP
           port: 7233
+    # Vault only, its API port only: reading a sign-in app's credential.
+    - to:
+        - podSelector:
+            matchLabels:
+              app: vault
+      ports:
+        - protocol: TCP
+          port: 8200
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0

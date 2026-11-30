@@ -1,16 +1,22 @@
 [project]
 name = "accessibility-worker"
 version = "0.1.0"
-description = "apps/workers/accessibility — Temporal worker for the Accessibility module's page discovery (HTTP-first; no browser in Release 1)"
+description = "apps/workers/accessibility — Temporal worker for the Accessibility module's page discovery (HTTP-first, with a guarded browser fallback and sign-in)"
 requires-python = ">=3.14"
 dependencies = [
     "temporalio>=1.9",
     "workflows",
     "domain",
     "safety-classifier",
+    "secrets-client",
+    # Only `discovery_worker.session.establish_session` is used (the shared
+    # sign-in helper, imported as the generation worker does) — never
+    # changed from here.
+    "discovery-worker",
     "sqlmodel>=0.0.24",
     "psycopg[binary]>=3.2",
     "httpx>=0.28",
+    "playwright>=1.57",
 ]
 
 [dependency-groups]
@@ -23,6 +29,8 @@ dev = [
 workflows = { workspace = true }
 domain = { workspace = true }
 safety-classifier = { workspace = true }
+secrets-client = { workspace = true }
+discovery-worker = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

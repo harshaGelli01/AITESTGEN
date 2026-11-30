@@ -8,8 +8,8 @@ import time
 from dataclasses import dataclass, field
 
 import httpx
-from accessibility_worker.coordinator import Coordinator, Counters, PageRecord
-from accessibility_worker.fallback import RecordOnlyFallback
+from accessibility_worker.coordinator import BrowserResult, Coordinator, Counters, PageRecord
+from accessibility_worker.fallback import FallbackHandler, RecordOnlyFallback
 from accessibility_worker.http_fetcher import HttpFetcher
 from accessibility_worker.net_guard import NetGuard
 from accessibility_worker.settings import DiscoverySettings
@@ -47,6 +47,14 @@ class FakeSite:
     peak: int = 0
     peak_per_host: int = 0
     _per_host: dict[str, int] = field(default_factory=dict)
+    # path -> the cookie it requires; without it the page redirects to /login.
+    protected: dict[str, str] = field(default_factory=dict)
+    valid_session: str = "sid=good"
+    cookies_seen: list[tuple[str, str | None]] = field(default_factory=list)
+
+    def protect(self, path: str, body: str) -> None:
+        self.page(path, body)
+        self.protected[path] = path
 
     def page(
         self,
@@ -76,6 +84,10 @@ class FakeSite:
             if self.delay:
                 await asyncio.sleep(self.delay)
             key = path if host == "app.example.com" else f"{host}{path}"
+            cookie = request.headers.get("cookie")
+            self.cookies_seen.append((f"{host}{path}", cookie))
+            if key in self.protected and self.valid_session not in (cookie or ""):
+                return httpx.Response(302, headers={"location": "/login"})
             if key not in self.pages:
                 return httpx.Response(
                     404, headers={"content-type": "text/html"}, text=html("Not found")
@@ -91,7 +103,12 @@ class FakeSite:
 class MemoryStore:
     def __init__(self) -> None:
         self.pages: dict[str, PageRecord] = {}
+        self.browser: dict[str, BrowserResult] = {}
         self.stages: list[str] = []
+
+    async def save_browser_result(self, url: str, result: BrowserResult) -> None:
+        assert url in self.pages, "a browser result must merge into a saved page"
+        self.browser[url] = result
 
     async def save_page(self, record: PageRecord) -> None:
         self.pages[record.url] = record
@@ -128,6 +145,9 @@ def build(
     domains: tuple[str, ...] = ("example.com",),
     resolver=public_resolver,
     clock=time.monotonic,
+    fallback: FallbackHandler | None = None,
+    session=None,
+    login_page=None,
 ) -> tuple[Coordinator, MemoryStore, HttpFetcher]:
     settings = settings or fast_settings()
     guard = NetGuard(domains, start, settings.allowed_private_cidrs, resolver=resolver)
@@ -141,7 +161,9 @@ def build(
         guard=guard,
         fetcher=fetcher,
         store=store,
-        fallback=RecordOnlyFallback(),
+        fallback=fallback or RecordOnlyFallback(),
+        session=session,
+        login_page=login_page,
         clock=clock,
     )
     return coordinator, store, fetcher

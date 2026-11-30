@@ -1148,6 +1148,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/accessibility/applications/{external_id}/sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Accessibility Sign In */
+        get: operations["get_accessibility_sign_in_accessibility_applications__external_id__sign_in_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Accessibility Sign In */
+        patch: operations["update_accessibility_sign_in_accessibility_applications__external_id__sign_in_patch"];
+        trace?: never;
+    };
     "/accessibility/applications/{external_id}/access": {
         parameters: {
             query?: never;
@@ -2924,6 +2942,28 @@ export interface components {
             discovery_required: boolean;
             latest_discovery?: components["schemas"]["DiscoveryRead"] | null;
         };
+        /** AccessibilitySignInRead */
+        AccessibilitySignInRead: {
+            /** Requires Sign In */
+            requires_sign_in: boolean;
+            /** Login Url */
+            login_url: string | null;
+            /** Username */
+            username: string | null;
+            /** Password Saved */
+            password_saved: boolean;
+        };
+        /** AccessibilitySignInUpdate */
+        AccessibilitySignInUpdate: {
+            /** Requires Sign In */
+            requires_sign_in?: boolean | null;
+            /** Login Url */
+            login_url?: string | null;
+            /** Username */
+            username?: string | null;
+            /** Password */
+            password?: string | null;
+        };
         /** ActivityItemRead */
         ActivityItemRead: {
             /** Id */
@@ -3425,6 +3465,10 @@ export interface components {
             pages_need_sign_in: number;
             /** Not Visited */
             not_visited: number;
+            /** Pages Rendered */
+            pages_rendered: number;
+            /** Sign In Status */
+            sign_in_status: string | null;
             /** Limitations */
             limitations: string[];
             /** Limitation Codes */
@@ -4199,6 +4243,8 @@ export interface components {
             http_status: number | null;
             /** Fetch Error */
             fetch_error: string | null;
+            /** Browser Status */
+            browser_status: string | null;
             /** Included */
             included: boolean;
             /** In Latest Discovery */
@@ -8012,6 +8058,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccessibilityApplicationRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_accessibility_sign_in_accessibility_applications__external_id__sign_in_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                external_id: string;
+            };
+            cookie?: {
+                session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessibilitySignInRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_accessibility_sign_in_accessibility_applications__external_id__sign_in_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                external_id: string;
+            };
+            cookie?: {
+                session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccessibilitySignInUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessibilitySignInRead"];
                 };
             };
             /** @description Validation Error */

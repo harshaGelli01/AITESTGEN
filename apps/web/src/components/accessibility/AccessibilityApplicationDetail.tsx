@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faArrowLeft, faChevronRight, faRotateRight } from '@fortawesome/free-solid-svg-icons'
+import { faArrowLeft, faChevronRight, faGear, faRotateRight } from '@fortawesome/free-solid-svg-icons'
 import {
   ApiError,
   api,
@@ -12,8 +12,10 @@ import { BouncingDots, LoadingDots } from '../LoadingDots'
 import { StatusPill } from '../StatusPill'
 
 // An accessibility application's page: what it is, and the pages a scan will
-// check — found by page discovery (sitemap + links over HTTP), trimmed by the
-// user. Polls while a discovery runs, like Functional Testing's discovery.
+// check — found by page discovery (sitemap + links over HTTP, a browser for
+// pages built with JavaScript, signing in first when the app needs it),
+// trimmed by the user. Polls while a discovery runs, like Functional
+// Testing's discovery.
 
 const POLL_MS = 3000
 
@@ -85,8 +87,11 @@ function PageRow({
   busy: boolean
   onToggle: (page: AccessibilityPageRead) => void
 }) {
-  const needsBrowser = page.strategy_decision === 'BROWSER_REQUIRED' || page.strategy_decision === 'BROWSER_RECOMMENDED'
-  const behindSignIn = page.strategy_reason_code === 'sign_in_required'
+  // Explored in the browser: no longer a gap, so no warning tag.
+  const rendered = page.browser_status === 'rendered'
+  const needsBrowser =
+    !rendered && (page.strategy_decision === 'BROWSER_REQUIRED' || page.strategy_decision === 'BROWSER_RECOMMENDED')
+  const behindSignIn = !rendered && page.strategy_reason_code === 'sign_in_required'
   return (
     <li style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '11px 18px', borderTop: '1px solid var(--line)' }}>
       <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
@@ -98,6 +103,7 @@ function PageRow({
           {page.sources.map((s) => (
             <Tag key={s} tone="neutral">{SOURCE_LABEL[s] ?? s}</Tag>
           ))}
+          {rendered && <Tag tone="neutral">Opened in a browser</Tag>}
           {behindSignIn ? (
             <Tag tone="warn" title={page.strategy_reason ?? undefined}>Behind sign-in</Tag>
           ) : needsBrowser ? (
@@ -170,6 +176,7 @@ function DiscoveryStatus({
   stopping,
   onFind,
   onStop,
+  onOpenSettings,
 }: {
   run: AccessibilityDiscoveryRead | null
   pagesFound: number
@@ -178,6 +185,7 @@ function DiscoveryStatus({
   stopping: boolean
   onFind: () => void
   onStop: () => void
+  onOpenSettings?: () => void
 }) {
   const findButton = (label: string) =>
     canEdit && (
@@ -204,9 +212,9 @@ function DiscoveryStatus({
   if (run.status === 'running') {
     return (
       <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
-        <StatusPill status="running" pulsing label="Finding pages" />
+        <StatusPill status="running" pulsing label={run.stage === 'signing_in' ? 'Signing in' : 'Finding pages'} />
         <span role="status" style={{ flex: 1, fontSize: 13.5, color: 'var(--fg-3)' }}>
-          {pagesFound} {pagesFound === 1 ? 'page' : 'pages'} found
+          {run.stage === 'signing_in' ? 'Signing in with the saved details' : `${pagesFound} ${pagesFound === 1 ? 'page' : 'pages'} found`}
         </span>
         {canEdit && (
           <button type="button" onClick={onStop} disabled={stopping} style={secondaryButton}>
@@ -232,6 +240,12 @@ function DiscoveryStatus({
         <span role="status" style={{ flex: 1, minWidth: 220, fontSize: 13.5, color: 'var(--fg-2)' }}>{headline}</span>
         {findButton(run.status === 'failed' ? 'Try again' : 'Find pages again')}
       </div>
+      <SignInLine run={run} onOpenSettings={onOpenSettings} />
+      {run.pages_rendered > 0 && (
+        <span style={{ fontSize: 12.5, color: 'var(--fg-3)' }}>
+          {run.pages_rendered} {run.pages_rendered === 1 ? 'page was' : 'pages were'} opened in a browser to find links built with JavaScript.
+        </span>
+      )}
       {run.status === 'incomplete' && run.limitations.length > 0 && (
         <ul style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 3, fontSize: 12.5, color: 'var(--fg-3)' }}>
           {run.limitations.map((line) => (
@@ -243,15 +257,42 @@ function DiscoveryStatus({
   )
 }
 
+// How the run's sign-in went. Never says "Signed in" unless it was proved.
+function SignInLine({ run, onOpenSettings }: { run: AccessibilityDiscoveryRead; onOpenSettings?: () => void }) {
+  const status = run.sign_in_status
+  if (!status) return null
+  const settingsLink = onOpenSettings && (
+    <button type="button" onClick={onOpenSettings} className="a11y-crumb" style={{ padding: 0, border: 0, background: 'none', fontFamily: 'inherit', fontSize: 12.5, fontWeight: 600, color: 'var(--accent-2)', cursor: 'pointer' }}>
+      Check sign-in details
+    </button>
+  )
+  const line = (tone: 'neutral' | 'warn' | 'bad', label: string, text: string, link: boolean) => (
+    <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12.5, color: 'var(--fg-3)' }}>
+      <Tag tone={tone}>{label}</Tag>
+      {text}
+      {link && settingsLink}
+    </span>
+  )
+  if (status === 'signed_in') return line('neutral', 'Signed in', 'Pages behind sign-in were included.', false)
+  if (status === 'signed_in_browser_only') {
+    return line('neutral', 'Signed in', 'This app keeps its sign-in in the browser, so pages behind sign-in were opened in the browser.', false)
+  }
+  if (status === 'uncertain') return line('warn', "Sign-in couldn't be confirmed", 'Some pages behind sign-in may be missing.', true)
+  return line('bad', "Couldn't sign in", 'Only pages that need no sign-in were found.', true)
+}
+
 export function AccessibilityApplicationDetail({
   appId,
   onBack,
   onLoaded,
+  onOpenSettings,
 }: {
   appId: string
   onBack: () => void
   /** Gives the module its name for the breadcrumb. */
   onLoaded?: (app: AccessibilityApplicationRead) => void
+  /** Opens this application's Settings (sign-in details). */
+  onOpenSettings?: () => void
 }) {
   const [app, setApp] = useState<AccessibilityApplicationRead | null>(null)
   const [missing, setMissing] = useState(false)
@@ -394,7 +435,15 @@ export function AccessibilityApplicationDetail({
           <FontAwesomeIcon icon={faArrowLeft} aria-hidden="true" style={{ fontSize: 10 }} />
           Applications
         </button>
-        <h1 style={{ margin: 0, fontSize: 26, fontWeight: 600, letterSpacing: '-0.022em', color: 'var(--fg)' }}>{app.name}</h1>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <h1 style={{ margin: 0, flex: 1, minWidth: 0, fontSize: 26, fontWeight: 600, letterSpacing: '-0.022em', color: 'var(--fg)' }}>{app.name}</h1>
+          {onOpenSettings && (
+            <button type="button" onClick={onOpenSettings} style={secondaryButton}>
+              <FontAwesomeIcon icon={faGear} aria-hidden="true" style={{ fontSize: 12 }} />
+              Settings
+            </button>
+          )}
+        </div>
         <p style={{ margin: 0, fontSize: 13, color: 'var(--fg-4)', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <span style={{ fontFamily: 'var(--font-mono)' }}>{app.url}</span>
           <FontAwesomeIcon icon={faChevronRight} aria-hidden="true" style={{ fontSize: 8 }} />
@@ -406,10 +455,10 @@ export function AccessibilityApplicationDetail({
         <h2 id="a11y-pages-h" style={{ margin: 0, fontSize: 16, fontWeight: 600, color: 'var(--fg)' }}>Pages to check</h2>
         {app.auth_method === 'standard_login' && (
           <p style={{ margin: 0, fontSize: 12.5, color: 'var(--fg-4)' }}>
-            Pages behind sign-in can't be found yet. Public pages and the sitemap will be.
+            We'll sign in with the saved details to find pages behind sign-in.
           </p>
         )}
-        <DiscoveryStatus run={run} pagesFound={found} canEdit={canEdit} starting={starting} stopping={stopping} onFind={find} onStop={stop} />
+        <DiscoveryStatus run={run} pagesFound={found} canEdit={canEdit} starting={starting} stopping={stopping} onFind={find} onStop={stop} onOpenSettings={onOpenSettings} />
         {error && (
           <p role="alert" style={{ margin: 0, fontSize: 12.5, color: 'var(--bad)' }}>{error}</p>
         )}

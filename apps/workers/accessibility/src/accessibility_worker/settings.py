@@ -82,6 +82,21 @@ class DiscoverySettings:
     not_visited_max: int = 500
     allowed_private_cidrs: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = ()
     thresholds: Thresholds = field(default_factory=Thresholds)
+    # Browser fallback. Every limit sits inside `max_seconds` (the run's
+    # deadline); see BrowserFallback for exactly how each one is counted.
+    browser_max_pages: int = 40
+    browser_max_seconds: float = 8 * 60
+    browser_concurrency: int = 2
+    browser_nav_timeout: float = 20
+    browser_settle_seconds: float = 4
+    sign_in_max_seconds: float = 120
+    re_sign_in_max_seconds: float = 60
+
+    @property
+    def render_attempt_worst(self) -> float:
+        """The longest one render attempt can take (navigation + settle +
+        reading the page), so no attempt starts unless this much time is left."""
+        return self.browser_nav_timeout + self.browser_settle_seconds + 1
 
     @classmethod
     def from_env(cls) -> DiscoverySettings:
@@ -96,4 +111,10 @@ class DiscoverySettings:
             not_visited_max=_int("A11Y_NOT_VISITED_MAX", d.not_visited_max),
             allowed_private_cidrs=_cidrs(os.environ.get("A11Y_ALLOWED_PRIVATE_CIDRS", "")),
             thresholds=Thresholds.from_env(),
+            browser_max_pages=_int("A11Y_BROWSER_MAX_PAGES", d.browser_max_pages),
+            browser_max_seconds=_float("A11Y_BROWSER_MAX_MINUTES", d.browser_max_seconds / 60) * 60,
+            browser_concurrency=_int("A11Y_BROWSER_CONCURRENCY", d.browser_concurrency),
+            browser_nav_timeout=_float("A11Y_BROWSER_NAV_TIMEOUT_SECONDS", d.browser_nav_timeout),
+            browser_settle_seconds=_float("A11Y_BROWSER_SETTLE_SECONDS", d.browser_settle_seconds),
+            sign_in_max_seconds=_float("A11Y_SIGN_IN_MAX_SECONDS", d.sign_in_max_seconds),
         )

@@ -12,11 +12,11 @@ locked app admin, the list shows only what the caller may see, and app admins
 share it from Manage access — the same payloads, responses and rules as
 `api.application_access`, under `/accessibility/applications/{id}/access`.
 
-ponytail: create, list and sharing only — no edit or delete endpoints yet, and
-no Activity entry (sharing included). Add PATCH/DELETE (soft delete via
-`deleted_at`, plus Vault cleanup) when the Applications list gets more row
-actions, and Activity entries once the Activity feed can tell the two modules
-apart.
+ponytail: create, list, sharing and sign-in settings only — no rename or
+delete yet, and no Activity entry (sharing and sign-in changes included). Add
+PATCH/DELETE (soft delete via `deleted_at`, plus Vault cleanup) when the
+Applications list gets more row actions, and Activity entries once the
+Activity feed can tell the two modules apart.
 """
 
 import json
@@ -49,6 +49,7 @@ from api.accessibility_access import (
     require_accessibility_application,
 )
 from api.accessibility_discovery import (
+    RUNNING,
     UNAVAILABLE,
     DiscoveryRead,
     _get_accessibility_application,
@@ -335,6 +336,151 @@ def get_accessibility_application(
     return _to_read(
         session, user, _get_accessibility_application(session, organization_id, external_id)
     )
+
+
+# --- Sign-in settings ------------------------------------------------------------
+# The same credential-editing behaviour as Functional Testing's settings, on
+# the Accessibility module's own rows and Vault secrets only: only the fields
+# sent change, a blank password keeps the saved one, app admins only, never a
+# change while discovery runs, and the saved password is never returned.
+# Saving never starts discovery — the user runs Find pages when ready.
+
+
+class AccessibilitySignInRead(BaseModel):
+    requires_sign_in: bool
+    login_url: str | None
+    username: str | None
+    # Whether a password is saved; the password itself is never returned.
+    password_saved: bool
+
+
+class AccessibilitySignInUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    requires_sign_in: bool | None = None
+    login_url: str | None = None
+    username: str | None = None
+    # Blank or missing keeps the saved password.
+    password: str | None = None
+
+    @field_validator("username", "password", mode="before")
+    @classmethod
+    def _strip(cls, value: str | None) -> str | None:
+        return (value.strip() or None) if isinstance(value, str) else value
+
+    @field_validator("login_url", mode="before")
+    @classmethod
+    def _blank_login_url(cls, value: str | None) -> str | None:
+        return (value.strip() or None) if isinstance(value, str) else value
+
+    @field_validator("login_url")
+    @classmethod
+    def _http_login_url(cls, value: str | None) -> str | None:
+        if value is not None and not value.startswith(("http://", "https://")):
+            raise ValueError("login_url must start with http:// or https://")
+        return value
+
+
+def _saved_credential(application: AccessibilityApplication) -> dict[str, str]:
+    if not application.secret_ref:
+        return {}
+    raw = VaultSecretsClient().resolve(SecretRef(path=application.secret_ref))
+    data = json.loads(raw)
+    return data if isinstance(data, dict) else {}
+
+
+def _sign_in_read(application: AccessibilityApplication) -> AccessibilitySignInRead:
+    saved = _saved_credential(application) if application.auth_method == "standard_login" else {}
+    return AccessibilitySignInRead(
+        requires_sign_in=application.auth_method == "standard_login",
+        login_url=application.login_url,
+        username=saved.get("username"),
+        password_saved=bool(saved.get("password")),
+    )
+
+
+@router.get(
+    "/applications/{external_id}/sign-in", response_model=AccessibilitySignInRead
+)
+def get_accessibility_sign_in(
+    external_id: uuid.UUID,
+    session: SessionDep,
+    organization_id: CurrentOrgIdDep,
+) -> AccessibilitySignInRead:
+    return _sign_in_read(_get_accessibility_application(session, organization_id, external_id))
+
+
+@router.patch(
+    "/applications/{external_id}/sign-in", response_model=AccessibilitySignInRead
+)
+def update_accessibility_sign_in(
+    external_id: uuid.UUID,
+    payload: AccessibilitySignInUpdate,
+    session: SessionDep,
+    organization_id: CurrentOrgIdDep,
+) -> AccessibilitySignInRead:
+    application = _managed_accessibility_application(session, organization_id, external_id)
+    running = latest_discovery(session, application.id)
+    if running is not None and running.status == "running":
+        # Like Functional Testing's ENVIRONMENT_RUNNING: a run in progress
+        # keeps the details it started with.
+        raise HTTPException(status_code=409, detail=RUNNING)
+
+    sent = payload.model_fields_set
+    requires = (
+        payload.requires_sign_in
+        if "requires_sign_in" in sent and payload.requires_sign_in is not None
+        else application.auth_method == "standard_login"
+    )
+
+    if not requires:
+        old_ref = application.secret_ref
+        application.auth_method = "none"
+        application.login_url = None
+        application.secret_ref = None
+        session.add(application)
+        session.commit()
+        if old_ref:
+            try:
+                VaultSecretsClient().delete(SecretRef(path=old_ref))
+            except Exception:
+                logger.warning("sign-in turned off; the old Vault secret could not be removed")
+        session.refresh(application)
+        return _sign_in_read(application)
+
+    login_url = payload.login_url if "login_url" in sent else application.login_url
+    if login_url:
+        require_approved_domain(session, organization_id, login_url)
+    saved = _saved_credential(application) if application.auth_method == "standard_login" else {}
+    username = payload.username or saved.get("username")
+    password = payload.password or saved.get("password")
+    if not username or not password:
+        raise HTTPException(
+            status_code=422, detail="username and password are required for sign-in"
+        )
+    credential = json.dumps({"username": username, "password": password}).encode()
+
+    new_ref: SecretRef | None = None
+    if application.secret_ref:
+        VaultSecretsClient().update(SecretRef(path=application.secret_ref), credential)
+    else:
+        new_ref = VaultSecretsClient().store(organization_id, credential)
+        application.secret_ref = new_ref.path
+    application.auth_method = "standard_login"
+    application.login_url = login_url
+    try:
+        session.add(application)
+        session.commit()
+    except Exception:
+        session.rollback()
+        if new_ref is not None:
+            try:
+                VaultSecretsClient().delete(new_ref)
+            except Exception:
+                logger.warning("sign-in update failed; its new Vault secret could not be removed")
+        raise
+    session.refresh(application)
+    return _sign_in_read(application)
 
 
 # --- Manage access -----------------------------------------------------------

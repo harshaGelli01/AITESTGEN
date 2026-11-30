@@ -79,6 +79,10 @@ class AccessibilityPageDiscovery(SQLModel, table=True):
     pages_need_browser: int = Field(default=0)
     pages_need_sign_in: int = Field(default=0)
     not_visited: int = Field(default=0)
+    pages_rendered: int = Field(default=0)
+    # `signed_in | signed_in_browser_only | uncertain | failed`; None when the
+    # application has no sign-in. Never holds anything from the credential.
+    sign_in_status: str | None = Field(default=None)
     limitations: list[dict[str, Any]] = Field(
         default_factory=list, sa_column=Column(JSONB, nullable=False, server_default="[]")
     )

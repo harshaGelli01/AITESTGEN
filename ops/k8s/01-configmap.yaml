@@ -43,6 +43,13 @@ data:
   A11Y_ALLOWED_PRIVATE_CIDRS: ""
   A11Y_DISCOVERY_MAX_PAGES: "100"
   A11Y_DISCOVERY_MAX_MINUTES: "15"
+  # Browser fallback and sign-in, all inside the 15-minute run.
+  A11Y_BROWSER_MAX_PAGES: "40"
+  A11Y_BROWSER_CONCURRENCY: "2"
+  A11Y_BROWSER_MAX_MINUTES: "8"
+  A11Y_BROWSER_NAV_TIMEOUT_SECONDS: "20"
+  A11Y_BROWSER_SETTLE_SECONDS: "4"
+  A11Y_SIGN_IN_MAX_SECONDS: "120"
   # Record and Play — the `api` Deployment picks this up automatically via
   # its existing `envFrom: configMapRef` (no separate env entry needed
   # there). Points at 11-recording-worker-ingress.yaml's own host; flip to

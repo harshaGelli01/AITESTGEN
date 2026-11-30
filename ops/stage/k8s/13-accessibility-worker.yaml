@@ -1,6 +1,6 @@
 # Accessibility page discovery worker (queue accessibility-task-queue).
-# No Service — Temporal worker, outbound only. HTTP-only in Release 1: no
-# browser, so it is small.
+# No Service — Temporal worker, outbound only. One headless Chromium per run
+# at most (2 pages), started only when a page needs it or the app signs in.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -58,8 +58,8 @@ spec:
               value: "postgresql+psycopg://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@$(POSTGRES_HOST):$(POSTGRES_PORT)/$(POSTGRES_DB)"
           resources:
             requests:
-              cpu: "100m"
-              memory: "256Mi"
-            limits:
-              cpu: "1"
+              cpu: "500m"
               memory: "1Gi"
+            limits:
+              cpu: "2"
+              memory: "2Gi"

@@ -6,7 +6,7 @@ import uuid
 
 import pytest
 from accessibility_worker.activities import DbStore, _finish
-from accessibility_worker.coordinator import Counters, PageRecord
+from accessibility_worker.coordinator import BrowserResult, Counters, PageRecord
 from accessibility_worker.db import engine
 from accessibility_worker.strategy import Decision
 from domain import (
@@ -130,3 +130,30 @@ async def test_progress_and_finish_write_the_run() -> None:
     _finish(run_id, "cancelled")  # a finished run is never rewritten
     with Session(engine) as session:
         assert session.get(AccessibilityPageDiscovery, run_id).status == "incomplete"  # type: ignore[union-attr]
+
+
+async def test_browser_results_merge_into_the_page_and_never_downgrade() -> None:
+    org_id, app_id = _application()
+    shell = Decision("BROWSER_REQUIRED", "spa_shell", "Needs a browser.")
+    url = "https://app.example.com/app"
+    first = DbStore(_run(org_id, app_id, "complete"), app_id, org_id)
+    await first.save_page(PageRecord(url, "/app", ["link"], "visited", None, shell, 200))
+    await first.save_browser_result(url, BrowserResult("rendered", None, "Dashboard"))
+
+    page = _page(app_id, url)
+    assert (page.browser_status, page.browser_error) == ("rendered", None)
+    assert (page.discovery_method, page.title) == ("browser", "Dashboard")
+    assert page.strategy_reason_code == "spa_shell"  # the HTTP decision is kept
+
+    # A later run that only skipped it (budget) keeps the earlier render.
+    second = DbStore(_run(org_id, app_id), app_id, org_id)
+    await second.save_browser_result(url, BrowserResult("skipped_budget"))
+    assert _page(app_id, url).browser_status == "rendered"
+
+    # A code outside the allow-list is never stored as given.
+    other = "https://app.example.com/other"
+    await second.save_page(PageRecord(other, "/other", ["link"], "visited", None, shell, 200))
+    await second.save_browser_result(
+        other, BrowserResult("failed", "net::ERR at https://app.example.com/?token=x")
+    )
+    assert _page(app_id, other).browser_error == "network_error"

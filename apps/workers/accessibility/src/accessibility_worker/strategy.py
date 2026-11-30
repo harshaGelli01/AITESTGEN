@@ -46,6 +46,10 @@ class SiteContext:
     sitemap_urls_found: int
     pages_visited: int
     auth_method: str
+    # The run is signed in: a password field alone (a change-password form)
+    # no longer means the page is behind sign-in; only being sent to the
+    # login page (or a 401) does.
+    signed_in: bool = False
 
 
 def failed(code: str, status: int | None = None) -> Decision:
@@ -61,7 +65,8 @@ def sign_in_required() -> Decision:
 def decide(signals: PageSignals, site: SiteContext, t: Thresholds) -> Decision:
     status = signals.status or 0
     needs_sign_in = site.auth_method == "standard_login"
-    if needs_sign_in and (signals.redirected_to_login or signals.login_form or status == 401):
+    login_form = signals.login_form and not site.signed_in
+    if needs_sign_in and (signals.redirected_to_login or login_form or status == 401):
         return sign_in_required()
     if status >= 500:
         return failed("http_5xx", status)

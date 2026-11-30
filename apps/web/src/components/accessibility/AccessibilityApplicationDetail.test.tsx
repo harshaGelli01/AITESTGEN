@@ -38,6 +38,8 @@ function run(overrides: Partial<AccessibilityDiscoveryRead> = {}): Accessibility
     pages_need_browser: 0,
     pages_need_sign_in: 0,
     not_visited: 0,
+    pages_rendered: 0,
+    sign_in_status: null,
     limitations: [],
     limitation_codes: [],
     failure_reason: null,
@@ -61,6 +63,7 @@ function page(path: string, overrides: Partial<AccessibilityPageRead> = {}): Acc
     visit_status: 'visited',
     http_status: 200,
     fetch_error: null,
+    browser_status: null,
     included: true,
     in_latest_discovery: true,
     last_seen_at: null,
@@ -72,11 +75,12 @@ function setup({
   app = APP,
   latest = null as AccessibilityDiscoveryRead | null,
   pages = [] as AccessibilityPageRead[],
+  onOpenSettings = vi.fn() as (() => void) | undefined,
 } = {}) {
   vi.spyOn(api, 'getAccessibilityApplication').mockResolvedValue(app)
   vi.spyOn(api, 'getLatestAccessibilityDiscovery').mockResolvedValue(latest)
   vi.spyOn(api, 'listAccessibilityPages').mockResolvedValue(pages)
-  render(<AccessibilityApplicationDetail appId={app.id} onBack={vi.fn()} />)
+  render(<AccessibilityApplicationDetail appId={app.id} onBack={vi.fn()} onOpenSettings={onOpenSettings} />)
 }
 
 beforeEach(() => vi.useRealTimers())
@@ -173,9 +177,61 @@ describe('AccessibilityApplicationDetail', () => {
     expect(screen.getByText('· 3 pages')).toBeInTheDocument()
   })
 
-  it('a sign-in application says what Release 1 can and cannot find', async () => {
+  it('a sign-in application says it signs in first', async () => {
     setup({ app: { ...APP, auth_method: 'standard_login' } })
-    expect(await screen.findByText("Pages behind sign-in can't be found yet. Public pages and the sitemap will be.")).toBeInTheDocument()
+    expect(await screen.findByText("We'll sign in with the saved details to find pages behind sign-in.")).toBeInTheDocument()
+    expect(screen.queryByText(/can't be found yet/)).not.toBeInTheDocument()
+  })
+
+  it('says when the run signed in and how many pages a browser opened', async () => {
+    setup({ latest: run({ sign_in_status: 'signed_in', pages_rendered: 3 }) })
+    expect(await screen.findByText('Signed in')).toBeInTheDocument()
+    expect(screen.getByText('3 pages were opened in a browser to find links built with JavaScript.')).toBeInTheDocument()
+  })
+
+  it('a failed sign-in links to the sign-in settings', async () => {
+    const onOpenSettings = vi.fn()
+    setup({
+      latest: run({
+        status: 'incomplete',
+        sign_in_status: 'failed',
+        limitations: ["Couldn't sign in with the saved details. Check them in Settings, then find pages again."],
+        limitation_codes: ['sign_in_failed'],
+      }),
+      onOpenSettings,
+    })
+    expect(await screen.findByText("Couldn't sign in")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Check sign-in details' }))
+    expect(onOpenSettings).toHaveBeenCalled()
+  })
+
+  it('an unconfirmed sign-in is never shown as signed in', async () => {
+    setup({ latest: run({ status: 'incomplete', sign_in_status: 'uncertain' }) })
+    expect(await screen.findByText("Sign-in couldn't be confirmed")).toBeInTheDocument()
+    expect(screen.queryByText('Signed in')).not.toBeInTheDocument()
+  })
+
+  it('a page opened in a browser is marked and loses its warning tag', async () => {
+    setup({
+      latest: run(),
+      pages: [
+        page('/app', { strategy_decision: 'BROWSER_REQUIRED', strategy_reason_code: 'spa_shell', browser_status: 'rendered', discovery_method: 'browser' }),
+        page('/later', { strategy_decision: 'BROWSER_REQUIRED', strategy_reason_code: 'spa_shell', browser_status: 'skipped_budget' }),
+      ],
+    })
+    const rendered = (await screen.findByText('/app')).closest('li')!
+    expect(within(rendered).getByText('Opened in a browser')).toBeInTheDocument()
+    expect(within(rendered).queryByText('Needs a browser')).not.toBeInTheDocument()
+    const skipped = screen.getByText('/later').closest('li')!
+    expect(within(skipped).getByText('Needs a browser')).toBeInTheDocument()
+  })
+
+  it('shows Signing in while the run signs in, and opens Settings from the header', async () => {
+    const onOpenSettings = vi.fn()
+    setup({ latest: run({ status: 'running', stage: 'signing_in' }), onOpenSettings })
+    expect(await screen.findByText('Signing in with the saved details')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    expect(onOpenSettings).toHaveBeenCalled()
   })
 
   it('page discovery being unavailable is said plainly', async () => {

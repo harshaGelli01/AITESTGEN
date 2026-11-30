@@ -8,6 +8,7 @@ import asyncio
 import ipaddress
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit, urlunsplit
 
@@ -63,6 +64,10 @@ class HttpFetcher:
     ) -> None:
         self._settings = settings
         self._guard = guard
+        # Set after a successful sign-in: the `Cookie` header for a logical
+        # URL. Only ever used for the application's own origin (checked per
+        # request and per redirect hop); None keeps requests cookie-free.
+        self.cookie_header: Callable[[str], str | None] | None = None
         self._global = asyncio.Semaphore(settings.concurrency)
         self._hosts: dict[str, _HostGate] = {}
         self._client = httpx.AsyncClient(
@@ -202,6 +207,17 @@ class HttpFetcher:
         pinned = urlunsplit((parts.scheme, netloc, parts.path or "/", parts.query, ""))
         host_header = host if port == default else f"{host}:{port}"
         extensions = {"sni_hostname": host} if parts.scheme == "https" else {}
-        return self._client.build_request(
-            "GET", pinned, headers={"Host": host_header}, extensions=extensions
-        )
+        headers = {"Host": host_header}
+        cookie = self._cookie_for(url)
+        if cookie:
+            headers["Cookie"] = cookie
+        return self._client.build_request("GET", pinned, headers=headers, extensions=extensions)
+
+    def _cookie_for(self, url: str) -> str | None:
+        if self.cookie_header is None:
+            return None
+        try:
+            self._guard.check_url(url, same_origin=True)
+        except Blocked:
+            return None  # never send the session anywhere but the app's origin
+        return self.cookie_header(url)

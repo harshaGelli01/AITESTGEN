@@ -117,6 +117,23 @@ describe('AccessibilityModule', () => {
     expect(screen.getByText('Added Claims Portal')).toBeInTheDocument()
   })
 
+  it("an application's Settings has its own address and leads back to the application", async () => {
+    vi.spyOn(api, 'getAccessibilityApplication').mockResolvedValue(APP)
+    vi.spyOn(api, 'getLatestAccessibilityDiscovery').mockResolvedValue(null)
+    vi.spyOn(api, 'listAccessibilityPages').mockResolvedValue([])
+    window.history.replaceState({}, '', `/accessibility/applications/${APP.id}`)
+    renderModule()
+    await screen.findByRole('heading', { name: 'Pages to check' })
+    fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Settings' }))
+
+    expect(await screen.findByRole('button', { name: 'Configure Sign-in' })).toBeInTheDocument()
+    expect(window.location.pathname).toBe(`/accessibility/applications/${APP.id}/settings`)
+    const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' })
+    fireEvent.click(within(crumbs).getByRole('button', { name: 'Claims Portal' }))
+    expect(await screen.findByRole('heading', { name: 'Pages to check' })).toBeInTheDocument()
+    expect(window.location.pathname).toBe(`/accessibility/applications/${APP.id}`)
+  })
+
   it('Cancel on the form goes to Applications', async () => {
     renderModule()
     fireEvent.click(screen.getByRole('button', { name: 'Add application' }))

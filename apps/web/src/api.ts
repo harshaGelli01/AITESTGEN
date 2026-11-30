@@ -655,12 +655,16 @@ export type AccessibilityDiscoveryStatus = 'running' | 'complete' | 'incomplete'
 export type AccessibilityDiscoveryRead = {
   id: string
   status: AccessibilityDiscoveryStatus
-  stage: 'reading_sitemap' | 'crawling' | 'finishing'
+  stage: 'signing_in' | 'reading_sitemap' | 'crawling' | 'finishing'
   pages_visited: number
   pages_failed: number
   pages_need_browser: number
   pages_need_sign_in: number
   not_visited: number
+  // Pages explored in a browser (JavaScript-built pages, sign-in-only sessions).
+  pages_rendered: number
+  // null when the application has no sign-in.
+  sign_in_status: 'signed_in' | 'signed_in_browser_only' | 'uncertain' | 'failed' | null
   // Plain-language lines, one per limitation; `limitation_codes` in the same order.
   limitations: string[]
   limitation_codes: string[]
@@ -676,16 +680,34 @@ export type AccessibilityPageRead = {
   url_pattern: string
   title: string | null
   sources: ('start' | 'sitemap' | 'link' | 'added')[]
-  discovery_method: 'http' | 'manual'
+  discovery_method: 'http' | 'manual' | 'browser'
   strategy_decision: 'HTTP_SUFFICIENT' | 'BROWSER_REQUIRED' | 'BROWSER_RECOMMENDED' | 'FAILED' | null
   strategy_reason_code: string | null
   strategy_reason: string | null
   visit_status: 'visited' | 'not_visited' | 'failed'
   http_status: number | null
   fetch_error: string | null
+  // null when the page never needed a browser.
+  browser_status: 'rendered' | 'failed' | 'skipped_budget' | null
   included: boolean
   in_latest_discovery: boolean
   last_seen_at: string | null
+}
+
+// An accessibility application's sign-in settings. The saved password is
+// never sent back — only whether one is saved.
+export type AccessibilitySignInRead = {
+  requires_sign_in: boolean
+  login_url: string | null
+  username: string | null
+  password_saved: boolean
+}
+// Only the fields sent change; a blank or missing password keeps the saved one.
+export type AccessibilitySignInUpdate = {
+  requires_sign_in?: boolean
+  login_url?: string | null
+  username?: string
+  password?: string
 }
 
 export type AccessibilityApplicationRead = {
@@ -801,6 +823,13 @@ export const api = {
   listAccessibilityApplications: () => request<AccessibilityApplicationRead[]>('/accessibility/applications'),
   getAccessibilityApplication: (id: string) =>
     request<AccessibilityApplicationRead>(`/accessibility/applications/${id}`),
+  getAccessibilitySignIn: (id: string) =>
+    request<AccessibilitySignInRead>(`/accessibility/applications/${id}/sign-in`),
+  updateAccessibilitySignIn: (id: string, payload: AccessibilitySignInUpdate) =>
+    request<AccessibilitySignInRead>(`/accessibility/applications/${id}/sign-in`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
   // Page discovery.
   findAccessibilityPages: (id: string) =>
     request<AccessibilityDiscoveryRead>(`/accessibility/applications/${id}/discoveries`, { method: 'POST' }),

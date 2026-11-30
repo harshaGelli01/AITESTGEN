@@ -11,7 +11,7 @@ Provenance, kept per page so the UI can say how a page was found and why it
 wasn't fully explored:
 - `sources`: every way it was found, accumulated (`start | sitemap | link |
   added`).
-- `discovery_method`: `http | manual` (a later release adds `browser`).
+- `discovery_method`: `http | manual | browser` — how it was last read.
 - `strategy_decision` / `strategy_reason_code` / `strategy_reason`: the
   Discovery Strategy Manager's verdict (`HTTP_SUFFICIENT`,
   `BROWSER_REQUIRED`, `BROWSER_RECOMMENDED`, `FAILED`).
@@ -71,6 +71,11 @@ class AccessibilityPage(SQLModel, table=True):
     visit_status: str = Field(default="visited")
     http_status: int | None = Field(default=None)
     fetch_error: str | None = Field(default=None)
+    # Browser fallback (Release 2): `rendered | failed | skipped_budget`, or
+    # None when the page never needed a browser. `browser_error` is a fixed
+    # code from the worker's allow-list — never a message, URL or header.
+    browser_status: str | None = Field(default=None)
+    browser_error: str | None = Field(default=None)
     included: bool = Field(default=True)
     first_found_run_id: uuid.UUID | None = Field(
         default=None,

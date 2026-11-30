@@ -3,7 +3,8 @@
 `discover_pages` loads the run, its application and the organisation's
 approved domains, runs the `Coordinator`, and writes the final status. The
 only input is the run's external id; URLs, credentials and cookies never
-pass through Temporal. Release 1 sends no credentials at all.
+pass through Temporal. A sign-in app's credential is read from Vault inside
+the activity, kept in memory for the run, and dropped when it ends.
 
 Database writes go through `DbStore` (sync SQLModel in a thread). A
 re-discovery upserts by `(application_id, url)` and never changes
@@ -22,6 +23,7 @@ from domain import (
     AccessibilityPageDiscovery,
     ApprovedDomain,
 )
+from secrets_client import SecretRef, VaultSecretsClient
 from sqlmodel import Session, select
 from temporalio import activity
 from workflows import (
@@ -32,12 +34,20 @@ from workflows import (
     AccessibilityMarkDiscoveryFailedInput,
 )
 
-from accessibility_worker.coordinator import Coordinator, Counters, PageRecord
+from accessibility_worker.browser import GuardedBrowser, PlaywrightRenderer
+from accessibility_worker.coordinator import (
+    BrowserResult,
+    Coordinator,
+    Counters,
+    PageRecord,
+    login_matcher,
+)
 from accessibility_worker.db import engine
-from accessibility_worker.fallback import RecordOnlyFallback
+from accessibility_worker.fallback import BrowserFallback, sanitize_error
 from accessibility_worker.http_fetcher import HttpFetcher
 from accessibility_worker.net_guard import NetGuard
 from accessibility_worker.settings import DiscoverySettings
+from accessibility_worker.signin import SignInSession
 
 logger = logging.getLogger(__name__)
 
@@ -112,6 +122,32 @@ class DbStore:
                 session.add(page)
                 session.commit()
 
+    async def save_browser_result(self, url: str, result: BrowserResult) -> None:
+        await asyncio.to_thread(self._save_browser_result, url, result)
+
+    def _save_browser_result(self, url: str, result: BrowserResult) -> None:
+        with Session(engine) as session:
+            page = session.exec(
+                select(AccessibilityPage).where(
+                    AccessibilityPage.application_id == self.application_id,
+                    AccessibilityPage.url == url,
+                )
+            ).first()
+            if page is None:
+                return
+            # Never downgrade: a page rendered in an earlier run stays
+            # rendered when this run only skipped it or couldn't open it.
+            if result.status != "rendered" and page.browser_status == "rendered":
+                return
+            page.browser_status = result.status
+            page.browser_error = sanitize_error(result.error)
+            if result.status == "rendered":
+                page.discovery_method = "browser"
+                if result.title:
+                    page.title = result.title
+            session.add(page)
+            session.commit()
+
     async def save_progress(self, stage: str, counters: Counters) -> None:
         await asyncio.to_thread(self._save_progress, stage, counters)
 
@@ -132,6 +168,7 @@ def _copy_counters(run: AccessibilityPageDiscovery, counters: Counters) -> None:
     run.pages_need_browser = counters.pages_need_browser
     run.pages_need_sign_in = counters.pages_need_sign_in
     run.not_visited = counters.not_visited
+    run.pages_rendered = counters.pages_rendered
 
 
 def _finish(
@@ -140,6 +177,8 @@ def _finish(
     counters: Counters | None = None,
     limitations: list[dict] | None = None,
     failure_reason: str | None = None,
+    *,
+    sign_in_status: str | None = None,
 ) -> None:
     with Session(engine) as session:
         run = session.get(AccessibilityPageDiscovery, run_id)
@@ -147,6 +186,7 @@ def _finish(
             return
         run.status = status
         run.stage = "finishing"
+        run.sign_in_status = sign_in_status
         if counters is not None:
             _copy_counters(run, counters)
         run.limitations = limitations or []
@@ -197,6 +237,38 @@ async def discover_pages(
     guard = NetGuard(domains, application.url, settings.allowed_private_cidrs)
     fetcher = HttpFetcher(settings, guard)
     store = DbStore(run.id, application.id, application.organization_id)
+    # The browser starts only if a page needs it or the app signs in
+    # (BrowserFallback is lazy), so a plain public site never launches Chromium.
+    app_urls = [application.url, *([application.login_url] if application.login_url else [])]
+    is_login_url = login_matcher(application.login_url, application.url)
+    browser = GuardedBrowser(guard, app_urls)
+    renderer = PlaywrightRenderer(
+        browser,
+        settings,
+        is_login_url=is_login_url,
+        check_password_field=application.auth_method == "standard_login",
+        signed_in=lambda: session is not None and session.active,
+    )
+    session: SignInSession | None = None
+    if application.auth_method == "standard_login" and application.secret_ref:
+        # Resolved here, held in memory for this run only: never in the
+        # workflow's input or history, never logged, never stored.
+        credential = await asyncio.to_thread(
+            VaultSecretsClient().resolve, SecretRef(path=application.secret_ref)
+        )
+        session = SignInSession(
+            browser=browser,
+            renderer=renderer,
+            fetcher=fetcher,
+            guard=guard,
+            settings=settings,
+            start_url=application.url,
+            login_url=application.login_url,
+            credential=credential,
+            is_login_url=is_login_url,
+            heartbeat=activity.heartbeat,
+        )
+        del credential
     coordinator = Coordinator(
         start_url=application.url,
         login_url=application.login_url,
@@ -205,27 +277,53 @@ async def discover_pages(
         guard=guard,
         fetcher=fetcher,
         store=store,
-        fallback=RecordOnlyFallback(),
+        fallback=BrowserFallback(renderer, settings),
         heartbeat=activity.heartbeat,
+        session=session,
+        login_page=is_login_url,
     )
+
+    def sign_in_status() -> str | None:
+        return session.status if session is not None else None
+
     beat = asyncio.create_task(_heartbeat_forever())
     try:
         outcome = await coordinator.run()
     except asyncio.CancelledError:
         # The user pressed Stop (or the workflow was cancelled): keep what was
         # found and say so. Shielded so the write survives the cancellation.
-        await asyncio.shield(asyncio.to_thread(_finish, run.id, "cancelled", coordinator.counters))
+        await asyncio.shield(
+            asyncio.to_thread(
+                _finish,
+                run.id,
+                "cancelled",
+                coordinator.counters,
+                sign_in_status=sign_in_status(),
+            )
+        )
         raise
     except Exception:
         logger.exception("page discovery failed")
-        await asyncio.to_thread(_finish, run.id, "failed", coordinator.counters, None, "error")
+        await asyncio.to_thread(
+            _finish,
+            run.id,
+            "failed",
+            coordinator.counters,
+            None,
+            "error",
+            sign_in_status=sign_in_status(),
+        )
         return AccessibilityDiscoverPagesOutput(
             status="failed", pages_visited=coordinator.counters.pages_visited, not_visited=0
         )
     finally:
         beat.cancel()
+        if session is not None:
+            session.forget_credential()
         with contextlib.suppress(Exception):
             await fetcher.close()
+        # Closes the browser (and with it every context and cookie) on every
+        # path, shielded inside BrowserFallback.close.
         with contextlib.suppress(Exception):
             await coordinator.fallback.close()
     await asyncio.to_thread(
@@ -235,6 +333,7 @@ async def discover_pages(
         outcome.counters,
         outcome.limitations,
         outcome.failure_reason,
+        sign_in_status=sign_in_status(),
     )
     return AccessibilityDiscoverPagesOutput(
         status=outcome.status,

@@ -22,6 +22,7 @@ import { VantageBrand } from '../Brand'
 import { Toast } from '../Toast'
 import { ModuleSwitcher } from '../shell/ModuleSwitcher'
 import { AccessibilityApplicationDetail } from './AccessibilityApplicationDetail'
+import { AppSettingsPage } from './AccessibilitySettings'
 import { AccessibilityApplications } from './AccessibilityApplications'
 import { AddAccessibilityApplication } from './AddAccessibilityApplication'
 import type { TestingModule } from '../WorkspaceSelection'
@@ -33,13 +34,14 @@ import type { TestingModule } from '../WorkspaceSelection'
 // Issues, Reports and Settings are "coming soon" placeholders. Wire the
 // metrics and Recent scans to real data, and build those pages, once scans
 // exist in the API.
-type Route = 'overview' | 'applications' | 'add-app' | 'app' | 'scans' | 'issues' | 'reports' | 'settings'
+type Route = 'overview' | 'applications' | 'add-app' | 'app' | 'app-settings' | 'scans' | 'issues' | 'reports' | 'settings'
 
 const ROUTES: Record<Route, { label: string; icon: IconDefinition; desc: string }> = {
   overview: { label: 'Overview', icon: faChartPie, desc: '' },
   applications: { label: 'Applications', icon: faLayerGroup, desc: 'Applications connected for accessibility scanning.' },
   'add-app': { label: 'Add Application', icon: faPlus, desc: '' },
   app: { label: 'Application', icon: faLayerGroup, desc: '' },
+  'app-settings': { label: 'Settings', icon: faGear, desc: '' },
   scans: { label: 'Accessibility Scans', icon: faMagnifyingGlassChart, desc: 'Run history and scan configuration.' },
   issues: { label: 'Issues', icon: faTriangleExclamation, desc: 'Findings grouped by rule, severity and page.' },
   reports: { label: 'Reports', icon: faFileLines, desc: 'Shareable summaries for teams and stakeholders.' },
@@ -51,24 +53,30 @@ const MAIN_ROUTES: Route[] = ['overview', 'applications', 'scans', 'issues', 're
 // refresh reopens the same page. Add Application lives under Applications.
 const ADD_APP_PATH = '/accessibility/applications/new'
 
-// One application's page: /accessibility/applications/:id.
+// One application's page: /accessibility/applications/:id, and its Settings.
 const APP_PATH = /^\/accessibility\/applications\/([0-9a-f-]{36})$/i
+const APP_SETTINGS_PATH = /^\/accessibility\/applications\/([0-9a-f-]{36})\/settings$/i
+// Routes that belong to one application (they sit under Applications).
+const APP_ROUTES: Route[] = ['add-app', 'app', 'app-settings']
 
 function routeFromUrl(): Route {
   const path = window.location.pathname.replace(/\/+$/, '')
   if (path === ADD_APP_PATH) return 'add-app'
   if (APP_PATH.test(path)) return 'app'
+  if (APP_SETTINGS_PATH.test(path)) return 'app-settings'
   const m = /^\/accessibility\/([a-z]+)$/.exec(path)
-  return m && m[1] in ROUTES && m[1] !== 'add-app' && m[1] !== 'app' ? (m[1] as Route) : 'overview'
+  return m && m[1] in ROUTES && !APP_ROUTES.includes(m[1] as Route) ? (m[1] as Route) : 'overview'
 }
 
 function appIdFromUrl(): string | null {
-  return APP_PATH.exec(window.location.pathname.replace(/\/+$/, ''))?.[1] ?? null
+  const path = window.location.pathname.replace(/\/+$/, '')
+  return APP_PATH.exec(path)?.[1] ?? APP_SETTINGS_PATH.exec(path)?.[1] ?? null
 }
 
 function routePath(route: Route, appId: string | null): string {
   if (route === 'app' && appId) return `/accessibility/applications/${appId}`
-  return route === 'add-app' ? ADD_APP_PATH : `/accessibility/${route === 'app' ? 'applications' : route}`
+  if (route === 'app-settings' && appId) return `/accessibility/applications/${appId}/settings`
+  return route === 'add-app' ? ADD_APP_PATH : `/accessibility/${APP_ROUTES.includes(route) ? 'applications' : route}`
 }
 
 const STANDARDS = [
@@ -412,7 +420,13 @@ export function AccessibilityModule({
 
   // "Accessibility Testing" > page; Add Application sits under Applications.
   const crumbs: Route[] =
-    route === 'overview' ? ['overview'] : route === 'add-app' || route === 'app' ? ['overview', 'applications', route] : ['overview', route]
+    route === 'overview'
+      ? ['overview']
+      : route === 'app-settings'
+        ? ['overview', 'applications', 'app', 'app-settings']
+        : route === 'add-app' || route === 'app'
+          ? ['overview', 'applications', route]
+          : ['overview', route]
   const crumbLabel = (c: Route) => (c === 'app' ? (appName ?? ROUTES.app.label) : ROUTES[c].label)
 
   const navItem = (key: Route) => {
@@ -422,7 +436,7 @@ export function AccessibilityModule({
         key={key}
         type="button"
         className="a11y-nav-item"
-        aria-current={route === key || (key === 'applications' && (route === 'add-app' || route === 'app')) ? 'page' : undefined}
+        aria-current={route === key || (key === 'applications' && APP_ROUTES.includes(route)) ? 'page' : undefined}
         title={r.label}
         onClick={() => setRoute(key)}
         style={wide ? undefined : { justifyContent: 'center' }}
@@ -510,8 +524,19 @@ export function AccessibilityModule({
                 loadApps()
               }}
               onLoaded={(app) => setAppName(app.name)}
+              onOpenSettings={() => setRoute('app-settings')}
             />
-          ) : route === 'applications' || route === 'add-app' || route === 'app' ? (
+          ) : route === 'app-settings' && appId ? (
+            <AppSettingsPage
+              key={appId}
+              appId={appId}
+              onLoaded={(app) => setAppName(app.name)}
+              onFindPages={async () => {
+                await api.findAccessibilityPages(appId)
+                setRoute('app')
+              }}
+            />
+          ) : route === 'applications' || APP_ROUTES.includes(route) ? (
             <AccessibilityApplications apps={apps} loadFailed={loadFailed} contentWidth={contentWidth} canAdd={canAdd} onAdd={() => setRoute('add-app')} onRetry={loadApps} onChanged={loadApps} onOpen={openApp} />
           ) : (
             <ComingSoon route={route} onBack={() => setRoute('overview')} />
