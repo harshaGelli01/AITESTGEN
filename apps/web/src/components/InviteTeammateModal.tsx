@@ -1,7 +1,9 @@
-import { useState } from 'react'
+import { createPortal } from 'react-dom'
+import { useRef, useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faXmark } from '@fortawesome/free-solid-svg-icons'
 import { ApiError, api, type Role } from '../api'
+import { FieldError } from './environments/EnvironmentModal'
 import { LoadingDots } from './LoadingDots'
 import { modalButton, modalCloseButton, modalFooter, modalHeader, modalOverlay, modalPanel, modalTitle } from './modalStyles'
 import { useEscapeToClose } from '../hooks/useEscapeToClose'
@@ -9,36 +11,42 @@ import { useEscapeToClose } from '../hooks/useEscapeToClose'
 // Shared by this invite modal and Team members' "Change role" picker.
 export const ROLE_OPTIONS: { key: Role; label: string; hint: string }[] = [
   {
-    key: 'member',
-    label: 'Member',
+    key: 'standard_user',
+    label: 'User',
     hint: 'Can onboard applications, review scenarios and trigger runs.',
   },
   {
-    key: 'admin',
-    label: 'Admin',
-    hint: 'Everything a member can do, plus saved credentials and Explorer limits.',
-  },
-  {
-    key: 'viewer',
-    label: 'Viewer',
-    hint: 'Can view applications, test cases and run results — no changes.',
+    key: 'super_admin',
+    label: 'Super Admin',
+    hint: 'Everything a user can do, plus saved credentials and Explorer limits.',
   },
 ]
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 
 export function InviteTeammateModal({ onClose }: { onClose: () => void }) {
   useEscapeToClose(onClose)
   const [email, setEmail] = useState('')
-  const [role, setRole] = useState<Role>('member')
+  const [role, setRole] = useState<Role>('standard_user')
   const [error, setError] = useState<string | null>(null)
   const [sent, setSent] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [touched, setTouched] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const clean = email.trim()
+  const emailInvalid = touched && !EMAIL_RE.test(clean)
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setError(null)
+    if (!EMAIL_RE.test(clean)) {
+      setTouched(true)
+      inputRef.current?.focus()
+      return
+    }
     setSubmitting(true)
     try {
-      await api.sendInvite({ email, role })
+      await api.sendInvite({ email: clean, role })
       setSent(true)
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not send invite.')
@@ -47,16 +55,13 @@ export function InviteTeammateModal({ onClose }: { onClose: () => void }) {
     }
   }
 
-  return (
+  // Portaled to <body>: a card with `backdrop-filter` becomes the containing
+  // block of `position: fixed`, which would trap the overlay inside it.
+  return createPortal(
     <div style={{ ...modalOverlay, zIndex: 90 }}>
-      <form onSubmit={handleSubmit} style={{ ...modalPanel, maxWidth: 520 }}>
+      <form noValidate onSubmit={handleSubmit} style={{ ...modalPanel, maxWidth: 520 }}>
         <div style={modalHeader}>
-          <div>
-            <h2 style={modalTitle}>Invite member</h2>
-            <p className="caption" style={{ margin: '4px 0 0', fontSize: 13 }}>
-              They get an email invitation to the workspace. Access applies to every onboarded application.
-            </p>
-          </div>
+          <h2 style={modalTitle}>Invite user</h2>
           {!sent && (
             <button type="button" aria-label="Close" onClick={onClose} style={modalCloseButton}>
               <FontAwesomeIcon icon={faXmark} />
@@ -67,7 +72,7 @@ export function InviteTeammateModal({ onClose }: { onClose: () => void }) {
         {sent ? (
           <>
             <div style={{ padding: '4px 28px 22px' }}>
-              <p style={{ fontSize: 13.5, color: 'var(--fg-3)', margin: 0 }}>Invite sent to {email}.</p>
+              <p style={{ fontSize: 13.5, color: 'var(--fg-3)', margin: 0 }}>Invite sent to {clean}.</p>
             </div>
             <div style={modalFooter}>
               <button type="button" className="button-primary" onClick={onClose} style={modalButton}>
@@ -80,11 +85,7 @@ export function InviteTeammateModal({ onClose }: { onClose: () => void }) {
             <fieldset disabled={submitting} style={{ border: 0, margin: 0, padding: 0, display: 'contents' }}>
               <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 18, padding: '4px 28px 22px' }}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-                    <span style={{ fontSize: 10.5, fontWeight: 600, letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--fg-4)' }}>Email address</span>
-                    <span style={{ flex: 1 }} />
-                    <span style={{ fontSize: 11, color: 'var(--fg-5)', whiteSpace: 'nowrap', flex: 'none' }}>Comma-separate for several</span>
-                  </div>
+                  <span style={{ fontSize: 10.5, fontWeight: 600, letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--fg-4)' }}>Email address</span>
                   <div
                     className="field-shell"
                     style={{
@@ -94,19 +95,23 @@ export function InviteTeammateModal({ onClose }: { onClose: () => void }) {
                       height: 42,
                       padding: '0 13px',
                       borderRadius: 10,
-                      border: '1px solid var(--border-2)',
+                      border: emailInvalid ? '1px solid var(--danger)' : '1px solid var(--border-2)',
                       background: 'var(--panel)',
                       boxShadow: 'inset 0 1px 2px rgba(16,20,30,0.04)',
                     }}
                   >
                     <input
+                      ref={inputRef}
                       type="email"
-                      required
+                      inputMode="email"
+                      autoComplete="off"
+                      aria-invalid={emailInvalid}
                       autoFocus
                       data-bare
                       placeholder="Enter their email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
+                      onBlur={() => setTouched(clean !== '')}
                       style={{
                         flex: 1,
                         minWidth: 0,
@@ -121,45 +126,50 @@ export function InviteTeammateModal({ onClose }: { onClose: () => void }) {
                       }}
                     />
                   </div>
+                  {emailInvalid && <FieldError>Enter a valid email address</FieldError>}
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
                   <span style={{ fontSize: 10.5, fontWeight: 600, letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--fg-4)' }}>Role</span>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div role="radiogroup" aria-label="Role" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
                     {ROLE_OPTIONS.map((r) => {
                       const active = role === r.key
                       return (
-                        <div
+                        <label
                           key={r.key}
-                          onClick={() => setRole(r.key)}
                           style={{
                             display: 'flex',
-                            alignItems: 'flex-start',
-                            gap: 11,
-                            padding: '11px 13px',
+                            alignItems: 'center',
+                            gap: 10,
+                            height: 44,
+                            padding: '0 14px',
                             borderRadius: 10,
                             border: active ? '1px solid rgba(30,150,138,0.4)' : '1px solid var(--border-2)',
                             background: active ? 'rgba(30,150,138,0.08)' : 'var(--panel)',
                             cursor: 'pointer',
                           }}
                         >
-                          <div
+                          <input
+                            type="radio"
+                            name="invite-role"
+                            checked={active}
+                            onChange={() => setRole(r.key)}
+                            style={{ position: 'absolute', opacity: 0, pointerEvents: 'none' }}
+                          />
+                          <span
+                            aria-hidden="true"
                             style={{
                               width: 16,
                               height: 16,
                               flex: 'none',
-                              marginTop: 2,
                               borderRadius: 1000,
                               border: active ? '5px solid var(--accent-2)' : '1px solid var(--border-2)',
                               background: 'var(--panel)',
                               boxSizing: 'border-box',
                             }}
                           />
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--fg-1)' }}>{r.label}</div>
-                            <div style={{ fontSize: 12, color: 'var(--fg-4)', marginTop: 3, lineHeight: '17px' }}>{r.hint}</div>
-                          </div>
-                        </div>
+                          <span style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--fg-1)' }}>{r.label}</span>
+                        </label>
                       )
                     })}
                   </div>
@@ -173,10 +183,7 @@ export function InviteTeammateModal({ onClose }: { onClose: () => void }) {
               </div>
             </fieldset>
 
-            <div style={{ ...modalFooter, justifyContent: 'space-between' }}>
-              <span className="caption" style={{ fontSize: 12.5 }}>
-                Invitation expires in 7 days
-              </span>
+            <div style={{ ...modalFooter, justifyContent: 'flex-end' }}>
               <div style={{ display: 'flex', gap: 10 }}>
                 <button type="button" className="button-secondary" onClick={onClose} style={modalButton}>
                   Cancel
@@ -194,6 +201,7 @@ export function InviteTeammateModal({ onClose }: { onClose: () => void }) {
           </>
         )}
       </form>
-    </div>
+    </div>,
+    document.body,
   )
 }

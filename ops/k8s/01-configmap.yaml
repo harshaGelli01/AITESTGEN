@@ -34,7 +34,22 @@ data:
   SMTP_PORT: "587"
   SMTP_USER: "ps-tools@wavemaker.com"
   SMTP_FROM: "ps-tools@wavemaker.com"
+  # "Connect with our team" enquiries go to these addresses (comma-separated).
+  CONTACT_TEAM_EMAIL: "harsha.gelli@wavemaker.com,pavan.kumar@wavemaker.com,sailaja.poranki@wavemaker.com"
   SCHEDULE_DEFAULT_TIME_ZONE: "Asia/Kolkata"
+  # Accessibility page discovery (apps/workers/accessibility, settings.py).
+  # Private networks are refused unless listed here (comma-separated CIDRs,
+  # e.g. an internal QA network); loopback and cloud metadata are always refused.
+  A11Y_ALLOWED_PRIVATE_CIDRS: ""
+  A11Y_DISCOVERY_MAX_PAGES: "100"
+  A11Y_DISCOVERY_MAX_MINUTES: "15"
+  # Browser fallback and sign-in, all inside the 15-minute run.
+  A11Y_BROWSER_MAX_PAGES: "40"
+  A11Y_BROWSER_CONCURRENCY: "2"
+  A11Y_BROWSER_MAX_MINUTES: "8"
+  A11Y_BROWSER_NAV_TIMEOUT_SECONDS: "20"
+  A11Y_BROWSER_SETTLE_SECONDS: "4"
+  A11Y_SIGN_IN_MAX_SECONDS: "120"
   # Record and Play — the `api` Deployment picks this up automatically via
   # its existing `envFrom: configMapRef` (no separate env entry needed
   # there). Points at 11-recording-worker-ingress.yaml's own host; flip to

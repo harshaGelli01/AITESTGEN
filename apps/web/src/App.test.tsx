@@ -19,6 +19,9 @@ afterEach(() => {
   // `auth:expired`) into whichever test happens to be running next.
   cleanup()
   vi.unstubAllGlobals()
+  // App keeps the URL on the current page (appLocation.ts) and reopens it on
+  // mount — start every test from `/`, not the last test's page.
+  window.history.replaceState({}, '', '/')
 })
 
 describe('App', () => {
@@ -50,7 +53,7 @@ describe('App', () => {
         return {
           ok: true,
           status: 200,
-          json: async () => ({ name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' }),
+          json: async () => ({ name: 'Ada Lovelace', email: 'ada@example.com', role: 'super_admin' }),
         }
       }),
     )
@@ -84,7 +87,7 @@ describe('App', () => {
         return {
           ok: true,
           status: 200,
-          json: async () => ({ name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' }),
+          json: async () => ({ name: 'Ada Lovelace', email: 'ada@example.com', role: 'super_admin' }),
         }
       }
       if (path.endsWith('/home')) return { ok: true, status: 200, json: async () => [] }
@@ -169,7 +172,7 @@ describe('App', () => {
         return {
           ok: true,
           status: 200,
-          json: async () => ({ name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' }),
+          json: async () => ({ name: 'Ada Lovelace', email: 'ada@example.com', role: 'super_admin' }),
         }
       }
       if (path.endsWith('/home')) return { ok: true, status: 200, json: async () => [] }
@@ -265,7 +268,7 @@ describe('App', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({ name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' }),
+          json: async () => ({ name: 'Ada Lovelace', email: 'ada@example.com', role: 'super_admin' }),
         })
       }
       if (path.endsWith('/home')) {
@@ -297,5 +300,35 @@ describe('App', () => {
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Scenarios' })).toBeTruthy()
     })
+  })
+  it('a refresh reopens the page in the URL, separately for each module', async () => {
+    const APPLICATION = { id: 'app-1', name: 'My App', url: 'https://staging.example.com', discovery_status: 'complete', discovery_engine: 'crawler', auth_method: 'none' }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) => {
+        const path = String(url)
+        const body = path.endsWith('/auth/me')
+          ? { name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' }
+          : path.endsWith('/applications/app-1')
+            ? APPLICATION
+            : []
+        return Promise.resolve({ ok: true, status: 200, json: async () => body })
+      }),
+    )
+
+    window.history.replaceState({}, '', '/applications/app-1/suites')
+    render(<App />)
+    await waitFor(() => {
+      expect(screen.getAllByText('My App').length).toBeGreaterThan(0)
+    })
+    expect(window.location.pathname).toBe('/applications/app-1/suites')
+    cleanup()
+
+    window.history.replaceState({}, '', '/accessibility/issues')
+    render(<App />)
+    await waitFor(() => {
+      expect(screen.getByText('Issues is coming soon')).toBeTruthy()
+    })
+    expect(window.location.pathname).toBe('/accessibility/issues')
   })
 })

@@ -18,12 +18,16 @@ import { getRecordingPopupParamsFromUrl, RecordingSessionWindow } from './compon
 import { ResetPassword } from './components/ResetPassword'
 import { OpenAllureReport } from './components/OpenAllureReport'
 import { getAllureReportRouteFromUrl, getTestRunRouteFromUrl } from './allureReportRoute'
+import { APP_TAB_KEYS, applicationTabPath, type AppLocation, functionalViewPath, parseAppLocation, replacePath } from './appLocation'
 import { ReviewScenarios } from './components/ReviewScenarios'
 import { Settings } from './components/Settings'
 import { ServiceError } from './components/ServiceError'
 import { SignIn } from './components/SignIn'
 import { TeamMembers } from './components/TeamMembers'
+import { MyTeam, Teams } from './components/Teams'
 import { TestSuiteResults } from './components/TestSuiteResults'
+import { type TestingModule, WorkspaceSelection } from './components/WorkspaceSelection'
+import { AccessibilityModule } from './components/accessibility/AccessibilityModule'
 import { Toast } from './components/Toast'
 import { Workspace, type WorkspaceTab, WORKSPACE_TABS } from './components/workspace/Workspace'
 import { TestSuitesPage } from './components/workspace/suites/TestSuitesPage'
@@ -31,6 +35,7 @@ import { AppShell, type AppShellTab, type ShellRoute } from './components/shell/
 import { hasSignedInHint, setSignedInHint } from './signedInHint'
 import { PAGE_META, SITE_NAME } from './site'
 import { PermissionsProvider } from './PermissionsContext'
+import { WorkspaceProvider } from './WorkspaceContext'
 
 // Vantage V2 redesign: AppShell (left sidebar + topbar) wraps every
 // signed-in view. Views that used to be separate Stepper-gated wizard
@@ -49,6 +54,8 @@ const SHELL_ROUTE_FOR_VIEW: Partial<Record<View, ShellRoute>> = {
   app: 'app',
   settings: 'settings',
   team: 'team',
+  teams: 'teams',
+  myteam: 'myteam',
   activity: 'activity',
 }
 const SHELL_CRUMB_FOR_VIEW: Partial<Record<View, string>> = {
@@ -56,7 +63,9 @@ const SHELL_CRUMB_FOR_VIEW: Partial<Record<View, string>> = {
   home: 'Applications',
   'connect-app': 'Add application',
   settings: 'Settings',
-  team: 'Team members',
+  team: 'Users',
+  teams: 'Teams',
+  myteam: 'My team',
   activity: 'Activity',
 }
 
@@ -112,12 +121,19 @@ const SIGNED_OUT_PATHS: Record<SignedOutPage, string> = { landing: '/', product:
 
 function signedOutPageFromUrl(): SignedOutPage {
   const path = window.location.pathname
+  // A signed-in page (appLocation.ts) opened without a session signs in
+  // first, URL untouched, then reopens that page.
+  if (parseAppLocation(path)) return 'signin'
   return path === '/signin' ? 'signin' : path === '/product' ? 'product' : 'landing'
+}
+
+function locationFromUrl(): AppLocation | null {
+  return parseAppLocation(window.location.pathname)
 }
 
 type AppTab = 'journeys' | 'explorer' | 'scenarios' | 'record' | 'suites' | WorkspaceTab
 
-type View = 'overview' | 'home' | 'connect-app' | 'app' | 'settings' | 'team' | 'activity'
+type View = 'overview' | 'home' | 'connect-app' | 'app' | 'settings' | 'team' | 'teams' | 'myteam' | 'activity'
 
 function App() {
   const [user, setUser] = useState<UserRead | null | undefined>(undefined)
@@ -125,7 +141,18 @@ function App() {
   // isn't an ApiError, so it can't mean "not signed in". Route it to the
   // generic error screen instead of silently bouncing to SignIn.
   const [serviceDown, setServiceDown] = useState(false)
-  const [view, setView] = useState<View>('overview')
+  // The page in the URL (appLocation.ts), applied once signed in — on load,
+  // after signing in on that URL, or after a session-expiry sign-in. An
+  // application page loads its application first.
+  const [pendingLocation, setPendingLocation] = useState<AppLocation | null>(locationFromUrl)
+  const [view, setView] = useState<View>(() => {
+    const loc = locationFromUrl()
+    return loc?.module === 'functional' && 'view' in loc ? loc.view : 'overview'
+  })
+  // Workspace Selection: the module picker shows right after a sign-in on a
+  // plain URL (`/signin`), and from the sidebar's module menu ("All
+  // modules"). A refresh stays in whichever module the URL names.
+  const [testingModule, setTestingModule] = useState<TestingModule | 'picker'>(() => locationFromUrl()?.module ?? 'functional')
   const [previousView, setPreviousView] = useState<View>('overview')
   const [application, setApplication] = useState<ApplicationRead | null>(null)
   const [inviteToken, setInviteToken] = useState(getInviteTokenFromUrl)
@@ -160,6 +187,8 @@ function App() {
   const [globalLoading, setGlobalLoading] = useState<string | null>(null)
   const [errorToast, setErrorToast] = useState<string | null>(null)
   const [successToast, setSuccessToast] = useState<string | null>(null)
+  // Switching workspace, a role that changed, being removed from a team.
+  const [workspaceToast, setWorkspaceToast] = useState<string | null>(null)
 
   // Which per-application tab is active — freely clickable via AppShell's
   // sidebar, no more furthestCount/Stepper gating (the tabs each handle
@@ -183,6 +212,10 @@ function App() {
   useEffect(() => {
     setHighlightScenarioId(null)
   }, [application?.id])
+  // Activity is for super admins only: a role that changed mid-session leaves it.
+  useEffect(() => {
+    if (view === 'activity' && user && user.role !== 'super_admin') setView('overview')
+  }, [view, user])
   // An application added without discovery has no Journeys/Scenarios tabs —
   // any path that still points at one (stale tab state, a fallback) lands on
   // Test cases instead of a screen that no longer exists for it.
@@ -286,10 +319,62 @@ function App() {
       .finally(() => setGlobalLoading(null))
   }, [user, testRunLink])
 
+  useEffect(() => {
+    if (!user || !pendingLocation) return
+    const loc = pendingLocation
+    const isAdmin = user.role === 'super_admin'
+    setTestingModule(loc.module)
+    if (loc.module !== 'functional') {
+      setPendingLocation(null)
+      return
+    }
+    if ('view' in loc) {
+      // Pages this role doesn't have fall back to Overview (super admin only, as in the sidebar).
+      const allowed = !((loc.view === 'team' || loc.view === 'teams' || loc.view === 'activity') && !isAdmin)
+      setView(allowed ? loc.view : 'overview')
+      setPendingLocation(null)
+      return
+    }
+    api
+      .getApplication(loc.applicationId)
+      .then((app) => {
+        // A viewer of this application has no Record or Export tab.
+        const viewerOfApp = app.my_role === 'viewer'
+        const tab = !APP_TAB_KEYS.includes(loc.tab) || (viewerOfApp && (loc.tab === 'record' || loc.tab === 'export'))
+          ? 'overview'
+          : app.discovery_engine === 'explorer' && (loc.tab === 'journeys' || loc.tab === 'scenarios')
+            ? 'explorer'
+            : loc.tab
+        setApplication(app)
+        setAppTab(tab as AppTab)
+        setView('app')
+      })
+      .catch(() => {
+        setView('home')
+        setErrorToast("That application couldn't be opened. It may have been deleted.")
+      })
+      .finally(() => setPendingLocation(null))
+  }, [user, pendingLocation])
+
+  // Keeps the URL on the current Functional Testing page / the picker.
+  // Accessibility Testing writes its own (AccessibilityModule).
+  useEffect(() => {
+    if (!user || pendingLocation || testRunLink || allureReportRoute) return
+    if (testingModule === 'picker') replacePath('/modules')
+    else if (testingModule === 'functional') {
+      if (view === 'app') {
+        if (application) replacePath(applicationTabPath(application.id, appTab))
+      } else {
+        replacePath(functionalViewPath(view))
+      }
+    }
+  }, [user, pendingLocation, testRunLink, allureReportRoute, testingModule, view, application, appTab])
+
   function handleSignedIn(signedInUser: UserRead) {
     window.history.replaceState({}, '', '/signin')
     setUser(signedInUser)
     setInviteToken(null)
+    setTestingModule('picker')
   }
 
   // Unlike accept-invite, resetting a password never signs the user in —
@@ -333,6 +418,11 @@ function App() {
           // Deep-link URLs are left alone so they open once signed in.
           if (window.location.pathname === '/signin') window.history.replaceState({}, '', '/signin')
           setUser(signedInUser)
+          // Signed in on a page's own URL: reopen that page. A deep link
+          // (report / test-run) opens straight into Functional Testing.
+          const loc = locationFromUrl()
+          if (loc) setPendingLocation(loc)
+          else if (!allureReportRoute && !testRunLink) setTestingModule('picker')
         }}
       />
     )
@@ -340,6 +430,25 @@ function App() {
 
   if (allureReportRoute) {
     return <OpenAllureReport {...allureReportRoute} />
+  }
+
+  // Restoring an application page from the URL: wait for the application.
+  if (pendingLocation) return <AppBootLoader />
+
+  if (testingModule === 'picker') {
+    return <WorkspaceSelection user={user} onSelect={setTestingModule} />
+  }
+  if (testingModule === 'accessibility') {
+    return (
+      // The same workspaces as Functional Testing: the account menu switches
+      // between them, and switching remounts the module so its lists reload.
+      <WorkspaceProvider notify={setWorkspaceToast} onSwitched={() => {}}>
+        <AccessibilityModule user={user} onSelectModule={setTestingModule} onLogout={handleLogout} />
+        {globalLoading && <GlobalLoadingOverlay message={globalLoading} />}
+        {errorToast && <Toast message={errorToast} kind="error" onDismiss={() => setErrorToast(null)} />}
+        {workspaceToast && <Toast message={workspaceToast} kind="info" onDismiss={() => setWorkspaceToast(null)} />}
+      </WorkspaceProvider>
+    )
   }
 
   async function handleLogout() {
@@ -471,7 +580,9 @@ function App() {
   // whole time a user sits on Journeys/Scenarios.
   // A viewer has no Record and play (it creates test cases) and no Download
   // project (the API refuses them the export).
-  const isViewer = user.role === 'viewer'
+  const isViewer = application?.my_role === 'viewer'
+  // Application settings (environments, sign-in, generation) are for application admins.
+  const isAppAdmin = application?.my_role === 'app_admin'
   // Explorer's output *is* the scenarios (its own Scenarios tab), so an
   // Explorer app has no separate Journeys / Scenarios pages. Their rows
   // still exist underneath: test generation reads them.
@@ -479,13 +590,15 @@ function App() {
   const mergedAppTabs: AppShellTab[] = application
     ? [
         ...WORKSPACE_TABS,
-        // Explorer *is* discovery: an app added without discovery has neither.
-        ...(discoveryTabsVisible
-          ? [...(byExplorer ? [] : [JOURNEYS_TAB]), EXPLORER_TAB, ...(byExplorer ? [] : [SCENARIOS_TAB])]
-          : []),
+        // Explorer stays reachable with discovery off: "Author a test case" runs
+        // on it and asks its questions there. Journeys/Scenarios need discovery.
+        ...(discoveryTabsVisible && !byExplorer ? [JOURNEYS_TAB] : []),
+        EXPLORER_TAB,
+        ...(discoveryTabsVisible && !byExplorer ? [SCENARIOS_TAB] : []),
         SUITES_TAB,
         RECORD_TAB,
       ].filter((t) => !isViewer || (t.key !== 'record' && t.key !== 'export'))
+        .filter((t) => isAppAdmin || t.key !== 'settings')
         .sort((a, b) => TAB_ORDER.indexOf(a.key) - TAB_ORDER.indexOf(b.key))
         .map((t) => ({ key: t.key, label: t.label, icon: t.icon, badge: (t as { badge?: string }).badge }))
     : []
@@ -599,12 +712,22 @@ function App() {
       )}
       {view === 'settings' && user && <Settings user={user} onCancel={() => setView(previousView)} />}
       {view === 'team' && user && <TeamMembers user={user} />}
-      {view === 'activity' && user && <Activity user={user} onOpen={openActivityItem} onBack={() => setView('overview')} />}
+      {view === 'teams' && user?.role === 'super_admin' && <Teams />}
+      {view === 'myteam' && user && <MyTeam />}
+      {view === 'activity' && user?.role === 'super_admin' && <Activity user={user} onOpen={openActivityItem} onBack={() => setView('overview')} />}
     </>
   )
 
   return (
-    <PermissionsProvider value={user.role}>
+    <PermissionsProvider value={application && view === 'app' ? (application.my_role ?? null) : null}>
+      <WorkspaceProvider
+        notify={setWorkspaceToast}
+        onSwitched={() => {
+          // The open application and page belong to the workspace just left.
+          setApplication(null)
+          setView('home')
+        }}
+      >
       <AppShell
         user={user}
         route={shellRoute ?? 'apps'}
@@ -621,8 +744,11 @@ function App() {
           setView('settings')
         }}
         onGoTeam={() => setView('team')}
+        onGoTeams={() => setView('teams')}
+        onGoMyTeam={() => setView('myteam')}
         onGoActivity={() => setView('activity')}
         onLogout={handleLogout}
+        onSwitchModule={setTestingModule}
         app={
           application && view === 'app'
             ? {
@@ -631,6 +757,7 @@ function App() {
                 activeTab: appTab,
                 onSelectTab: selectAppTab,
                 onExit: () => setView('home'),
+                myRole: application.my_role ?? null,
               }
             : undefined
         }
@@ -645,7 +772,10 @@ function App() {
         <Toast message={successToast} kind="success" onDismiss={() => setSuccessToast(null)} />
       )}
 
+      {workspaceToast && <Toast message={workspaceToast} kind="info" onDismiss={() => setWorkspaceToast(null)} />}
+
       {globalLoading && <GlobalLoadingOverlay message={globalLoading} />}
+      </WorkspaceProvider>
     </PermissionsProvider>
   )
 }

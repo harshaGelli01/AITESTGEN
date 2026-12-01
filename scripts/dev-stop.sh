@@ -165,6 +165,7 @@ stop_pids "discovery worker"    "$(worker_pids 'discovery_worker\.worker')"
 stop_pids "generation worker"   "$(worker_pids 'generation_worker\.worker')"
 stop_pids "execution worker"    "$(worker_pids 'execution_worker\.worker')"
 stop_pids "explorer worker"     "$(worker_pids 'explorer_worker\.worker')"
+stop_pids "accessibility worker" "$(worker_pids 'accessibility_worker\.worker')"
 
 if [ "$KEEP_DOCKER" = 1 ]; then
   echo "[dev-stop] docker: left running (--keep-docker)"
@@ -193,7 +194,8 @@ leftovers=$(collect $(web_pids) $(api_pids) \
   $(worker_pids 'discovery_worker\.worker') \
   $(worker_pids 'generation_worker\.worker') \
   $(worker_pids 'execution_worker\.worker') \
-  $(worker_pids 'explorer_worker\.worker'))
+  $(worker_pids 'explorer_worker\.worker') \
+  $(worker_pids 'accessibility_worker\.worker'))
 
 if [ -n "${leftovers// /}" ]; then
   echo "[dev-stop] WARNING: still alive after stop:" >&2

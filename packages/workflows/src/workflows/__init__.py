@@ -5,6 +5,16 @@ direct browser/LLM/Git calls — only calls to Activities and Workflow-safe
 primitives. All I/O lives in apps/workers/* Activities.
 """
 
+from workflows.accessibility_discovery_workflow import (
+    ACCESSIBILITY_DISCOVER_PAGES_ACTIVITY_NAME,
+    ACCESSIBILITY_MARK_DISCOVERY_FAILED_ACTIVITY_NAME,
+    ACCESSIBILITY_TASK_QUEUE,
+    AccessibilityDiscoverPagesInput,
+    AccessibilityDiscoverPagesOutput,
+    AccessibilityDiscoveryWorkflow,
+    AccessibilityMarkDiscoveryFailedInput,
+    accessibility_discovery_workflow_id,
+)
 from workflows.autofill_scenario_test_data_workflow import (
     AUTOFILL_SCENARIO_TEST_DATA_ACTIVITY_NAME,
     AutofillScenarioTestDataActivityInput,
@@ -151,6 +161,14 @@ from workflows.verify_credentials_workflow import (
 )
 
 __all__ = [
+    "ACCESSIBILITY_DISCOVER_PAGES_ACTIVITY_NAME",
+    "ACCESSIBILITY_MARK_DISCOVERY_FAILED_ACTIVITY_NAME",
+    "ACCESSIBILITY_TASK_QUEUE",
+    "AccessibilityDiscoverPagesInput",
+    "AccessibilityDiscoverPagesOutput",
+    "AccessibilityDiscoveryWorkflow",
+    "AccessibilityMarkDiscoveryFailedInput",
+    "accessibility_discovery_workflow_id",
     "heal_eligibility",
     "UNKNOWN_FAILURE",
     "FailureExplanation",

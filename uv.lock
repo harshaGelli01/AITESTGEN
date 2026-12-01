@@ -4,6 +4,7 @@ requires-python = ">=3.14"
 
 [manifest]
 members = [
+    "accessibility-worker",
     "ai-guard",
     "ai-provider",
     "api",
@@ -33,6 +34,49 @@ dev = [
     { name = "pytest", specifier = ">=8.3" },
     { name = "pytest-asyncio", specifier = ">=0.24" },
     { name = "ruff", specifier = ">=0.8" },
+]
+
+[[package]]
+name = "accessibility-worker"
+version = "0.1.0"
+source = { editable = "apps/workers/accessibility" }
+dependencies = [
+    { name = "discovery-worker" },
+    { name = "domain" },
+    { name = "httpx" },
+    { name = "playwright" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "safety-classifier" },
+    { name = "secrets-client" },
+    { name = "sqlmodel" },
+    { name = "temporalio" },
+    { name = "workflows" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "discovery-worker", editable = "apps/workers/discovery" },
+    { name = "domain", editable = "packages/domain" },
+    { name = "httpx", specifier = ">=0.28" },
+    { name = "playwright", specifier = ">=1.57" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
+    { name = "safety-classifier", editable = "packages/safety_classifier" },
+    { name = "secrets-client", editable = "packages/secrets_client" },
+    { name = "sqlmodel", specifier = ">=0.0.24" },
+    { name = "temporalio", specifier = ">=1.9" },
+    { name = "workflows", editable = "packages/workflows" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pytest", specifier = ">=8.3" },
+    { name = "pytest-asyncio", specifier = ">=0.24" },
 ]
 
 [[package]]

@@ -94,6 +94,16 @@
   /* named --warn-2, not --warn: the block above already defines --warn at a
      different shade and unconverted pages still read that one */
   --warn-2: #9A6A10;
+  /* Accessibility Testing module's own hue (Workspace Selection design) —
+     the Functional Testing module keeps --accent. */
+  --mod: #4B55C8;
+  --mod-hi: #3B44A8;
+  --mod-soft: #EEF0FC;
+  --mod-border: #C9CDF2;
+  --accent-soft: #E6F4F2;
+  --accent-border: #9FD0C8;
+  --shadow-module: 0 1px 2px rgba(22, 26, 38, 0.05), 0 4px 14px -8px rgba(22, 26, 38, 0.1);
+  --shadow-module-hover: 0 2px 4px rgba(22, 26, 38, 0.04), 0 24px 48px -24px rgba(22, 26, 38, 0.28);
   --accent-glow: 0 6px 16px rgba(15, 118, 110, 0.18);
   --panel-shadow: 0 1px 1px rgba(22, 26, 38, 0.05), 0 6px 18px rgba(22, 26, 38, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.6);
   --glow: radial-gradient(circle, rgba(15, 118, 110, 0.13), transparent 68%);

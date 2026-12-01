@@ -21,6 +21,7 @@ from sqlmodel import col, func, select
 from api.auth import CurrentOrgIdDep, CurrentUserDep
 from api.explorer import RunRead, SessionDep, _owned_application, _to_read
 from api.guard import environment_for, refuse_unsafe
+from api.organization_limits import explorer_overrides, org_maximums
 from api.temporal_client import get_temporal_client, has_pollers
 
 router = APIRouter(prefix="/explorer", tags=["authoring"])
@@ -94,7 +95,9 @@ async def start_authoring(
         # replayed Settings → Proof replays times. A scenario that went wrong
         # IS retried, as in Explore: once with what went wrong, then rewritten
         # from the page it reached.
-        limits=limits_snapshot(session),
+        limits=limits_snapshot(
+            session, org_maximums(session, application.organization_id), explorer_overrides(session, application)
+        ),
         insights=(
             {"journey": {"id": str(payload.journey_id)}}
             if payload.journey_id
