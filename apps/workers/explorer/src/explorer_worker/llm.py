@@ -17,6 +17,9 @@ from contextvars import ContextVar
 from typing import Any
 
 import httpx
+from ai_guard.check import check_prompt
+from ai_guard.personal import mask, unmask
+from ai_guard.rules import SAFETY_RULE, Finding
 
 LITELLM_BASE_URL = os.environ.get("LITELLM_BASE_URL", "").rstrip("/")
 LITELLM_API_KEY = os.environ.get("LITELLM_API_KEY", "")
@@ -57,6 +60,40 @@ class LLMError(RuntimeError):
     pass
 
 
+# (run, phrase) pairs already reported, so a banner seen on every screen is one
+# activity line, not hundreds. ponytail: per process; a worker restart may
+# report a phrase once more.
+_guard_logged: set[tuple[uuid.UUID, str]] = set()
+
+
+def report_guard(findings: list[Finding]) -> None:
+    """Log what the guard removed; on a run, add one activity line per phrase."""
+    phrases = list(
+        dict.fromkeys(
+            "hidden characters" if f.category == "hidden" else " ".join(f.phrase.split())[:200]
+            for f in findings
+        )
+    )
+    logger.warning("AI guard removed from a prompt: %s", "; ".join(phrases))
+    run_id = RUN.get()
+    if run_id is None:
+        return
+    try:
+        from explorer_worker.journal import Journal  # journal imports this module
+
+        for phrase in phrases:
+            if (run_id, phrase) in _guard_logged:
+                continue
+            _guard_logged.add((run_id, phrase))
+            Journal(run_id).event(
+                "thought",
+                "Ignored an instruction hidden in the app",
+                f"Vantage removed text that tried to instruct the AI: “{phrase}”",
+            )
+    except Exception:  # noqa: BLE001 — reporting must never stop a model call
+        logger.warning("could not record an AI guard event", exc_info=True)
+
+
 async def ask_json(
     system: str,
     user: str,
@@ -68,6 +105,15 @@ async def ask_json(
     """One chat call that must come back as a JSON object."""
     if not LITELLM_BASE_URL:
         raise LLMError("LITELLM_BASE_URL is not set — start the worker with --env-file .env")
+    # Guard: instructions hidden in app text are removed, personal data and
+    # secrets become placeholders (put back in the reply), and the safety rule
+    # closes the system message.
+    user, findings = check_prompt(user)
+    if findings:
+        report_guard(findings)
+    vault: dict[str, str] = {}
+    user = mask(user, vault)
+    system = f"{system}\n\n{SAFETY_RULE}"
     content: list[dict[str, Any]] = [{"type": "text", "text": user}]
     for image in images or []:
         b64 = base64.b64encode(image).decode()
@@ -97,7 +143,7 @@ async def ask_json(
                 )
                 response.raise_for_status()
                 _record_cost(response.headers.get("x-litellm-response-cost"))
-                text = response.json()["choices"][0]["message"]["content"] or ""
+                text = unmask(response.json()["choices"][0]["message"]["content"] or "", vault)
                 parsed = _parse_json(text)
                 logger.info(
                     "model reply <- %s in %.1fs: %s",

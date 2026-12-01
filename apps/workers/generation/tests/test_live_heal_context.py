@@ -321,3 +321,31 @@ async def test_guard_live_heal_accepts_a_locator_only_fix(
 
     assert result.healed is True
     assert "getByTestId('add-to-cart')" in _current_code(test_result)
+
+
+def test_guard_scope_uses_app_login_and_approved_domains() -> None:
+    """The live agent's allowed domains come from the application's URLs and
+    its organization's approved domains; internal origins never include them."""
+    from domain import ApprovedDomain
+
+    with Session(engine) as session:
+        org = Organization(name=f"Org {uuid.uuid4()}")
+        session.add(org)
+        session.flush()
+        session.add(ApprovedDomain(organization_id=org.id, host="acme.io", created_by_name="t"))
+        application = Application(
+            organization_id=org.id,
+            name="Guard Scope App",
+            url="https://10.1.2.3/app",
+            login_url="https://login.okta.com/x",
+            environment="staging",
+            auth_method="standard_login",
+            secret_ref="applications/irrelevant/secret",
+        )
+        session.add(application)
+        session.commit()
+        session.refresh(application)
+        session.expunge(application)
+    domains, blocked = live_module._guard_scope_sync(application)
+    assert domains == ["10.1.2.3", "login.okta.com", "acme.io"]
+    assert "10.*" not in blocked and "169.254.169.254" in blocked

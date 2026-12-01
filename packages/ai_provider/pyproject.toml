@@ -6,10 +6,12 @@ requires-python = ">=3.14"
 dependencies = [
     "httpx>=0.28,<1",
     "domain",
+    "ai-guard",
 ]
 
 [tool.uv.sources]
 domain = { workspace = true }
+ai-guard = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

@@ -153,3 +153,22 @@ def _terminate_explorer_workflows_started_by_test(monkeypatch: pytest.MonkeyPatc
                 pass
 
     asyncio.run(_terminate_all())
+
+
+@pytest.fixture(autouse=True)
+def _offline_ai_guard(monkeypatch: pytest.MonkeyPatch):
+    """API tests never load the real prompt-injection model (a 268 MB download
+    on a fresh machine) or call the gateway's request judge: the classifier
+    scores everything safe and the judge has no opinion, unless a test sets
+    its own."""
+    from ai_guard import model
+    from api import guard
+
+    async def no_opinion(text: str, **context):
+        return None
+
+    monkeypatch.setattr(guard, "judge_user_request", no_opinion)
+    model.set_classifier(lambda texts: [0.0] * len(texts))
+    yield
+    model.set_classifier(None)
+    model.clear_cache()

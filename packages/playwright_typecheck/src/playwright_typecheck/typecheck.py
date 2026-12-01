@@ -13,6 +13,7 @@ import os
 import shutil
 import uuid
 
+from playwright_typecheck.code_check import check_test_code
 from playwright_typecheck.process_tree import run_process
 
 _TYPECHECK_DIR = os.path.abspath(
@@ -33,6 +34,10 @@ async def typecheck_playwright_code(code: str) -> list[str]:
     Windows/Linux, no shell needed either way."""
     if not os.path.exists(_TSC_JS):
         raise TypecheckUnavailable(f"{_TSC_JS} not found — run `npm install` in {_TYPECHECK_DIR}")
+    # AI guard first: code that reaches into the worker is never type-checked,
+    # saved or run. Every caller already treats a non-empty list as unusable.
+    if guard_errors := check_test_code(code):
+        return guard_errors
 
     # Unique per-call subdirectory (not a single fixed filename) so two
     # concurrent generation calls on the same worker process never typecheck

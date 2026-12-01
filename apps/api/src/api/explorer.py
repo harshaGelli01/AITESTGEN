@@ -53,6 +53,7 @@ from test_suite_assembler.assembler import (
 from api.activity import record_activity
 from api.auth import CurrentAdminDep, CurrentOrgIdDep, CurrentUserDep
 from api.db import get_session
+from api.guard import environment_for, refuse_unsafe, refuse_unsafe_sync, strings_in
 from api.temporal_client import get_temporal_client, has_pollers
 
 router = APIRouter(prefix="/explorer", tags=["explorer"])
@@ -320,6 +321,9 @@ async def start_run(
     user: CurrentUserDep,
 ) -> RunRead:
     application = _owned_application(session, application_id, org_id)
+    await refuse_unsafe(
+        "Your notes", payload.notes, judge=True, environment=environment_for(application)
+    )
     run = await begin_run(session, application, payload.notes, started_by=user.id)
     record_activity(
         session,
@@ -541,6 +545,12 @@ def update_brief(
         raise HTTPException(
             status_code=409, detail="the App Summary can only be edited before it is confirmed"
         )
+    # Only what the user changed: the rest is Explorer's own summary, which may
+    # describe the app in words the rules would refuse in a request.
+    before = set(strings_in(run.brief or {}))
+    for text in strings_in(brief):
+        if text not in before:
+            refuse_unsafe_sync("The App Summary", text, classifier=False)
     run.brief = brief
     run.updated_at = datetime.now(UTC)
     session.add(run)
@@ -960,10 +970,14 @@ def list_missions(
 async def add_mission(
     run_id: uuid.UUID, payload: AddMissionRequest, session: SessionDep, org_id: CurrentOrgIdDep
 ) -> MissionRead:
-    run, _ = _owned_run(session, run_id, org_id)
+    run, application = _owned_run(session, run_id, org_id)
     goal = payload.goal.strip()
     if not goal:
         raise HTTPException(status_code=422, detail="describe the goal for the mission")
+    await refuse_unsafe(
+        "The mission goal", goal, judge=True, environment=environment_for(application)
+    )
+    await refuse_unsafe("The mission title", payload.title)
     if run.status not in ("exploring", "planning", "explored"):
         raise HTTPException(
             status_code=409, detail="missions can be added once the App Summary is confirmed"
@@ -1387,6 +1401,7 @@ def answer_question(
     answer = payload.answer.strip()
     if not answer:
         raise HTTPException(status_code=422, detail="write an answer or pick one of the options")
+    refuse_unsafe_sync("Your answer", answer)
     if question.status != "open":
         raise HTTPException(status_code=409, detail="this question was already answered")
     question.status, question.answer, question.answered_at = (
@@ -1484,6 +1499,7 @@ def add_fact(
     text = payload.text.strip()
     if not text:
         raise HTTPException(status_code=422, detail="write the fact Explorer should know")
+    refuse_unsafe_sync("This fact", text)
     row = ExplorerKnowledge(
         application_id=application.id, kind="fact", text=text[:4000], source="added by you"
     )
@@ -1570,6 +1586,9 @@ async def upload_document(
     if len(data) > 15 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="the document is too large (15 MB maximum)")
     text = re.sub(r"[ \t]+", " ", _document_text(file.filename or "document", data))
+    # Documents: rules only — long prose trips the classifier too often to
+    # refuse on (classifier findings are handled where the text is used).
+    await refuse_unsafe("This document", text, classifier=False)
     paragraphs = [p.strip() for p in re.split(r"\n\s*\n|\n", text) if p.strip()]
     chunks: list[str] = []
     current = ""

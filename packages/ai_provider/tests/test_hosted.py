@@ -1269,8 +1269,8 @@ async def test_infer_state_similarity_returns_the_raw_opinion_text(
     )
 
     assert result == "VARIANT: state B shows Approve/Reject actions state A doesn't have."
-    assert "Claim Details" in captured["json"]["messages"][0]["content"]
-    assert "Approve" in captured["json"]["messages"][0]["content"]
+    assert "Claim Details" in captured["json"]["messages"][-1]["content"]
+    assert "Approve" in captured["json"]["messages"][-1]["content"]
     # Plain text opinion — no JSON response_format, matching generate_playwright.
     assert "response_format" not in captured["json"]
 
@@ -1289,8 +1289,8 @@ async def test_classify_action_safety_returns_the_raw_opinion_text(
     )
 
     assert result == "AMBIGUOUS: archiving may trigger a downstream workflow."
-    assert "Archive" in captured["json"]["messages"][0]["content"]
-    assert "Claim Details" in captured["json"]["messages"][0]["content"]
+    assert "Archive" in captured["json"]["messages"][-1]["content"]
+    assert "Claim Details" in captured["json"]["messages"][-1]["content"]
     assert "response_format" not in captured["json"]
 
 

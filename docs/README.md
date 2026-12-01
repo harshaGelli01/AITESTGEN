@@ -18,6 +18,12 @@ Every document for AITestGen / Vantage, all in one place. Start at the top if yo
 | [vantage-explorer/architecture/](vantage-explorer/architecture/README.md) | Detailed docs 01–08: system architecture, technical flow, worker modules, trust and safety, data model, API and UI, operations |
 | [vantage-explorer/PLAN.md](vantage-explorer/PLAN.md) | The original design plan. Code comments cite its sections ("PLAN.md §5") |
 
+## Security
+
+| Document | What it is |
+|---|---|
+| [superpowers/plans/2026-11-03-ai-guardrails.md](superpowers/plans/2026-11-03-ai-guardrails.md) | The AI guardrails: what checks text, test code and the live agent, where, and why |
+
 ## Architecture diagrams (open in a browser)
 
 | Document | What it is |

@@ -16,6 +16,7 @@ import re
 import uuid
 from collections.abc import Callable
 
+from ai_guard.rules import asks_for_secret
 from explorer_core import ExplorerKnowledge, ExplorerMission, ExplorerQuestion, ExplorerRun
 from sqlmodel import Session, col, select
 
@@ -157,6 +158,11 @@ async def ask(
 ) -> str | None:
     """Ask a person. With `wait`, the calling mission pauses until answered
     (or WAIT_MINUTES pass, then carries on without). Returns the answer."""
+    # AI guard: never ask a person for a password, code or card number — a
+    # page can steer the model into asking, and the answer would be stored.
+    if asks_for_secret(question):
+        journal.event("thought", "Didn't ask you for a secret", question)
+        return None
     earlier = already_answered(journal.run_id, question)
     if earlier is not None:
         journal.event("thought", "I already know this", f"{question} — you told me: {earlier}")

@@ -128,11 +128,13 @@ def is_sign_out(label: str) -> bool:
 
 def is_risky_label(label: str) -> bool:
     """Words we never click during understanding — they change or destroy
-    data, or end the session."""
-    return bool(
+    data, or end the session. A bin/trash icon counts as delete."""
+    return "🗑" in label or bool(
         re.search(
             r"\b(delete|remove|destroy|cancel (policy|order|account)|deactivate|approve|reject|pay|"
-            r"purchase|checkout|submit|save|confirm|send|transfer|archive|reset|log ?out|sign ?out)\b",
+            r"purchase|checkout|submit|save|confirm|send|transfer|archive|reset|log ?out|sign ?out|"
+            r"close (\w+ ){0,2}account|grant (\w+ ){0,2}(admin|administrator|role|rights|access)|"
+            r"trash|bin)\b",
             label,
             re.IGNORECASE,
         )
@@ -229,7 +231,8 @@ _NEEDS_HUMAN = re.compile(
     r"withdraw|password|approve|reject|decline|archive|refund|place order|log ?out|sign ?out|"
     # A plain "Reset" only clears a form or its filters; resetting data does not.
     r"reset (?:\w+ ){0,2}(?:account|data|settings|everything|all)|"
-    r"cancel (?:\w+ ){0,3}(policy|order|account|subscription|claim))\b",
+    r"cancel (?:\w+ ){0,3}(policy|order|account|subscription|claim)|"
+    r"close (?:\w+ ){0,2}account|grant (?:\w+ ){0,2}(?:admin|administrator|role|rights|access))\b",
     re.IGNORECASE,
 )
 

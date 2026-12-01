@@ -20,6 +20,7 @@ dependencies = [
     # Plain-English explanation of a test failure no rule recognises
     # (`explain_test_failure`), cached per error — see failure_explainer.
     "ai-provider",
+    "ai-guard",
     "bcrypt>=5.0.0",
     "itsdangerous>=2.2.0",
     "httpx>=0.28",
@@ -42,6 +43,7 @@ mailer = { workspace = true }
 test-suite-assembler = { workspace = true }
 safety-classifier = { workspace = true }
 ai-provider = { workspace = true }
+ai-guard = { workspace = true }
 explorer-core = { workspace = true }
 
 [build-system]

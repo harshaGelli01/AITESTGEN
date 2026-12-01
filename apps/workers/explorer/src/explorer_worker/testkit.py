@@ -518,7 +518,9 @@ def broken_variants(
 
 
 def _q(text: object) -> str:
-    return json.dumps(str(text), ensure_ascii=False)
+    # U+2028/U+2029 escaped too: some JavaScript tooling reads them as line breaks.
+    quoted = json.dumps(str(text), ensure_ascii=False)
+    return quoted.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 
 
 def ts_locator(spec: dict[str, Any]) -> str:
@@ -555,6 +557,13 @@ _CHECKABLE = (
 )
 
 
+def _comment(text: str) -> str:
+    """Text for a `//` comment, on one line: app or model text with a line
+    break (including JavaScript's U+2028/U+2029) must not end the comment and
+    become code."""
+    return " ".join(str(text).replace("\u2028", " ").replace("\u2029", " ").split())
+
+
 def playwright_code(
     title: str,
     steps: list[str],
@@ -572,7 +581,7 @@ def playwright_code(
     authoring and healing exactly like any other test. `tag` ("@auth" /
     "@public") tells the project's Playwright config whether to run it
     signed in; Vantage re-applies it from its own ground truth anyway."""
-    lines = [f"// {s}" for s in steps]
+    lines = [f"// {_comment(s)}" for s in steps]
     body: list[str] = [
         "  test.setTimeout(TEST_TIMEOUT_MS);",
         # Resolves once the page has gone quiet (no DOM changes for 0.7 s),
@@ -890,12 +899,12 @@ def playwright_code(
     header = "test"
     note = (
         [
-            f"// KNOWN BUG — should: {expected}",
-            f"// the app currently: {known_bug_observed}",
+            f"// KNOWN BUG — should: {_comment(expected)}",
+            f"// the app currently: {_comment(known_bug_observed)}",
             "// The check below proves today's (wrong) behaviour; fix the app, then update it.",
         ]
         if known_bug_observed
-        else [f"// Expected: {expected}"]
+        else [f"// Expected: {_comment(expected)}"]
     )
     return "\n".join(
         [

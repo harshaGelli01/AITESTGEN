@@ -13,7 +13,7 @@ import re
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit, urlunsplit
 
 import httpx
@@ -137,6 +137,7 @@ from api.activity import (
 from api.activity import router as activity_router
 from api.approved_domains import approved_hosts, require_approved_domain, url_is_approved
 from api.approved_domains import router as approved_domains_router
+from api.guard import environment_for, refuse_unsafe
 from api.auth import (
     COOKIE_NAME,
     DUMMY_PASSWORD_HASH,
@@ -3097,6 +3098,30 @@ def _live_exploration_workflow_id(application_external_id: uuid.UUID, request_id
     return f"live-exploration-{application_external_id}-{request_id}"
 
 
+# AI guard: each live request drives a browser with up to 30 model calls, and
+# none has a dollar budget — at most this many run at once per application.
+# ponytail: per application, not per organization; a per-run AI budget (as
+# Explorer has) is the fuller version.
+LIVE_TEST_CASES_AT_ONCE = 2
+
+
+async def _refuse_too_many_live_requests(client: Any, application_external_id: uuid.UUID) -> None:
+    prefix = f"live-exploration-{application_external_id}-"
+    try:
+        running = await client.count_workflows(
+            f"WorkflowId STARTS_WITH '{prefix}' AND ExecutionStatus = 'Running'"
+        )
+    except Exception:  # noqa: BLE001 — an unsupported query must not block requests
+        logger.warning("could not count running live test case requests", exc_info=True)
+        return
+    if running.count >= LIVE_TEST_CASES_AT_ONCE:
+        raise HTTPException(
+            status_code=429,
+            detail=f"This application already has {LIVE_TEST_CASES_AT_ONCE} test case requests "
+            "running. Wait for one to finish, then try again.",
+        )
+
+
 # Live-exploration NLM feature: unlike `/test-cases` above, this never checks
 # for an existing TestSuite (or any prior Discovery data at all) — the live
 # agent explores the real application itself and materializes its own
@@ -3111,6 +3136,12 @@ async def create_live_test_case(
     user: CurrentUserDep,
 ) -> dict[str, str]:
     application = _get_org_application(session, organization_id, external_id)
+    await refuse_unsafe(
+        "The test case description",
+        payload.prompt,
+        judge=True,
+        environment=environment_for(application),
+    )
 
     journey_name = (payload.journey_name or "").strip() or None
     if (payload.journey_id is None) == (journey_name is None):
@@ -3143,6 +3174,7 @@ async def create_live_test_case(
         client, LIVE_EXPLORATION_TASK_QUEUE, TaskQueueType.TASK_QUEUE_TYPE_ACTIVITY
     ):
         raise HTTPException(status_code=503, detail="LIVE_EXPLORATION_UNAVAILABLE")
+    await _refuse_too_many_live_requests(client, external_id)
 
     request_id = uuid.uuid4()
     await client.start_workflow(

@@ -7,6 +7,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
+from ai_guard.rules import drop_secret_questions
 from domain import Application
 from explorer_core import ExplorerRun
 from sqlmodel import Session
@@ -135,7 +136,7 @@ def first_summary(app_name: str, prompt: str, request: dict[str, Any]) -> dict[s
             k: request.get(k)
             for k in ("title", "flow", "steps", "checks", "scenarios", "count", "only")
         },
-        "questions_for_you": list(request.get("questions") or []),
+        "questions_for_you": drop_secret_questions(list(request.get("questions") or [])),
     }
 
 

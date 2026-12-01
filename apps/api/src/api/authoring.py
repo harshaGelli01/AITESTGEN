@@ -20,6 +20,7 @@ from sqlmodel import col, func, select
 
 from api.auth import CurrentOrgIdDep, CurrentUserDep
 from api.explorer import RunRead, SessionDep, _owned_application, _to_read
+from api.guard import environment_for, refuse_unsafe
 from api.temporal_client import get_temporal_client, has_pollers
 
 router = APIRouter(prefix="/explorer", tags=["authoring"])
@@ -45,6 +46,9 @@ async def start_authoring(
     prompt = payload.prompt.strip()
     if not prompt:
         raise HTTPException(status_code=422, detail="Describe the test cases you want")
+    await refuse_unsafe(
+        "The request", prompt, judge=True, environment=environment_for(application)
+    )
     journey_name = (payload.journey_name or "").strip()[:200] or None
     if payload.journey_id is not None and journey_name is not None:
         raise HTTPException(
@@ -86,11 +90,11 @@ async def start_authoring(
         application_id=application.id,
         prompt=prompt[:8000],
         started_by_id=user.id,
-        # As of now, but never replayed (replays must not decide which test
-        # cases the user gets). A scenario that went wrong IS retried, as in
-        # Explore: once with what went wrong, then rewritten from the page it
-        # reached — dropping it at the first stumble lost planned test cases.
-        limits={**limits_snapshot(session), "proof_replays": 0},
+        # As of now, and proved exactly like Explore: tried once, then
+        # replayed Settings → Proof replays times. A scenario that went wrong
+        # IS retried, as in Explore: once with what went wrong, then rewritten
+        # from the page it reached.
+        limits=limits_snapshot(session),
         insights=(
             {"journey": {"id": str(payload.journey_id)}}
             if payload.journey_id

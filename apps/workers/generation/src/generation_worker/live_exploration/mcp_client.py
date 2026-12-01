@@ -35,7 +35,13 @@ class PlaywrightMCPClient:
     subprocess. Use as an async context manager — the subprocess and its
     browser are torn down on exit regardless of how exploration ended."""
 
-    def __init__(self, *, storage_state_path: str | None = None, headless: bool = True) -> None:
+    def __init__(
+        self,
+        *,
+        storage_state_path: str | None = None,
+        headless: bool = True,
+        blocked_origins: list[str] | None = None,
+    ) -> None:
         # `[FIXED]` No explicit size left the spawned browser at whatever
         # small default `@playwright/mcp` picks headless — observed live: a
         # real target app's own "please use a desktop browser" gate blocked
@@ -61,6 +67,10 @@ class PlaywrightMCPClient:
             args.append("--headless")
         if storage_state_path is not None:
             args.extend(["--storage-state", storage_state_path])
+        # AI guard: the agent's browser never reaches internal addresses
+        # (cloud metadata, localhost, private ranges, the cluster's services).
+        if blocked_origins:
+            args.extend(["--blocked-origins", ";".join(blocked_origins)])
         self._server_params = StdioServerParameters(command="npx", args=args)
         self._stack = AsyncExitStack()
         self._session: ClientSession | None = None

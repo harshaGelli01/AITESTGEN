@@ -9,6 +9,7 @@ from api.main import app
 from api.scripts.seed_dev_data import seed
 from domain import Application, DiscoveryRun
 from explorer_core import ExplorerRun, ExplorerTestCase, run_workflow_name
+from explorer_core.limits import snapshot as limits_snapshot
 from fastapi.testclient import TestClient
 from sqlmodel import Session, col, select
 
@@ -238,9 +239,9 @@ def test_on_an_authoring_run_either_answer_to_a_possible_bug_keeps_the_test(monk
     assert sum(isinstance(a, list) and "send" in a for a in sent) == 2
 
 
-def test_an_authoring_run_tries_each_scenario_once(monkeypatch) -> None:
-    """Never replayed and never retried: one try each (Explore keeps both,
-    as Settings → Explorer limits say)."""
+def test_an_authoring_run_replays_like_explore(monkeypatch) -> None:
+    """Authoring proves its scenarios the same way Explore does: Settings →
+    Explorer limits → Proof replays (try once, then replay that many times)."""
     from api import authoring as api_authoring
 
     class _Temporal:
@@ -266,5 +267,5 @@ def test_an_authoring_run_tries_each_scenario_once(monkeypatch) -> None:
             select(ExplorerRun)
             .where(ExplorerRun.application_id == app_id, ExplorerRun.prompt == "Create an account")
         ).one()
-        assert run.limits["proof_replays"] == 0
+        assert run.limits["proof_replays"] == limits_snapshot(session)["proof_replays"]
         assert "test_retries" not in run.limits  # retried like Explore (worker default)

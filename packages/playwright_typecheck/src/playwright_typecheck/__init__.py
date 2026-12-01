@@ -1,4 +1,5 @@
 from playwright_typecheck.assertions import assertion_changes
+from playwright_typecheck.code_check import check_test_code
 from playwright_typecheck.process_tree import (
     RunCancelled,
     kill_scope,
@@ -13,6 +14,7 @@ __all__ = [
     "RunCancelled",
     "TypecheckUnavailable",
     "assertion_changes",
+    "check_test_code",
     "kill_scope",
     "kill_tree",
     "run_process",

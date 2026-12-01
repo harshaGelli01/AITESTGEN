@@ -3,7 +3,9 @@ name = "playwright-typecheck"
 version = "0.1.0"
 description = "tsc --noEmit gate for generated/recorded Playwright specs, shared by generation-worker (LLM output) and apps/workers/recording (Codegen output)"
 requires-python = ">=3.14"
-dependencies = []
+dependencies = [
+    "ast-grep-py>=0.51",
+]
 
 [dependency-groups]
 dev = [

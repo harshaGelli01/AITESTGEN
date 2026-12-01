@@ -1,0 +1,23 @@
+[project]
+name = "ai-guard"
+version = "0.1.0"
+description = "Guardrails for every place Vantage sends text to an AI model: plain rules, an injection classifier and personal-data masking"
+requires-python = ">=3.14"
+dependencies = [
+    "onnxruntime>=1.23",
+    "tokenizers>=0.22",
+    "huggingface-hub>=0.26",
+    "phonenumbers>=9.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ai_guard"]

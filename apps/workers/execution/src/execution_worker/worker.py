@@ -31,7 +31,10 @@ Run with: uv run --package execution-worker python -m execution_worker.worker
 """
 
 import asyncio
+import ctypes
+import logging
 import os
+import sys
 from concurrent.futures import ThreadPoolExecutor
 
 from temporalio.client import Client
@@ -71,6 +74,23 @@ from execution_worker.schedule_activities import check_schedule_gate_activity
 
 TEMPORAL_ADDRESS = os.environ.get("TEMPORAL_ADDRESS", "localhost:7233")
 MAX_CONCURRENT_ACTIVITIES = int(os.environ.get("EXECUTION_WORKER_MAX_CONCURRENT_ACTIVITIES", "20"))
+
+
+def hide_worker_environment() -> None:
+    """AI guard: the tests this worker runs (AI-written code) run as the same
+    user, and could read /proc/<worker>/environ — the database URL, Vault
+    token, cloud and gateway keys. A non-dumpable process's /proc entries are
+    readable only with CAP_SYS_PTRACE, which the pod drops. Linux only;
+    elsewhere a no-op."""
+    if not sys.platform.startswith("linux"):
+        return
+    try:
+        if ctypes.CDLL(None, use_errno=True).prctl(4, 0, 0, 0, 0) != 0:  # PR_SET_DUMPABLE
+            raise OSError(ctypes.get_errno(), "prctl(PR_SET_DUMPABLE) failed")
+    except (OSError, AttributeError):
+        logging.getLogger(__name__).warning(
+            "could not hide the worker's environment from the tests it runs", exc_info=True
+        )
 
 
 async def main() -> None:
@@ -127,4 +147,5 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
+    hide_worker_environment()
     asyncio.run(main())

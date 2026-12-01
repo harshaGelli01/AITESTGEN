@@ -16,6 +16,7 @@ import uuid
 from ai_provider.hosted import HostedAIProvider
 from domain import (
     Application,
+    ApprovedDomain,
     Journey,
     JourneyStep,
     Page,
@@ -27,7 +28,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
-from workflows.live_exploration_workflow import EXPLORATION_BLOCKED_ERROR_TYPE
 from workflows import (
     AUTO_HEAL_ATTEMPT_CAP,
     LiveExploreActivityInput,
@@ -38,10 +38,12 @@ from workflows import (
     MergeLiveJourneyActivityResult,
     heal_eligibility,
 )
+from workflows.live_exploration_workflow import EXPLORATION_BLOCKED_ERROR_TYPE
 
 from generation_worker import spec_linter
 from generation_worker.activities import _resolve_scenario_defaults_sync, supersede_test_asset
 from generation_worker.db import engine
+from generation_worker.live_exploration import guard
 from generation_worker.live_exploration.agent import run_exploration
 from generation_worker.live_exploration.auth_bootstrap import bootstrap_storage_state
 from generation_worker.live_exploration.live_flow import LiveFlowModel
@@ -53,6 +55,22 @@ logger = logging.getLogger(__name__)
 
 _EXPLORE_MAX_TURNS = 30
 _HEAL_MAX_TURNS = 10
+
+
+def _guard_scope_sync(application: Application) -> tuple[list[str], list[str]]:
+    """(domains the agent may open, origins its browser must never reach):
+    the application's own URL and sign-in URL plus the organization's
+    approved domains; internal addresses except the application's own."""
+    with Session(engine) as session:
+        approved = list(
+            session.exec(
+                select(ApprovedDomain.host).where(
+                    ApprovedDomain.organization_id == application.organization_id
+                )
+            ).all()
+        )
+    domains = guard.app_domains([application.url, application.login_url], approved)
+    return domains, guard.internal_origins(domains)
 
 
 def _load_application_sync(application_id: str) -> Application:
@@ -241,12 +259,16 @@ async def merge_live_journey_activity(
 @activity.defn(name="LiveExploreActivity")
 async def live_explore_activity(input: LiveExploreActivityInput) -> LiveExploreActivityResult:
     application = await asyncio.to_thread(_load_application_sync, input.application_id)
+    domains, blocked = await asyncio.to_thread(_guard_scope_sync, application)
     storage_state_path = await bootstrap_storage_state(application)
     try:
-        async with PlaywrightMCPClient(storage_state_path=str(storage_state_path)) as mcp_client:
+        async with PlaywrightMCPClient(
+            storage_state_path=str(storage_state_path), blocked_origins=blocked
+        ) as mcp_client:
             live_flow = await run_exploration(
                 mcp_client=mcp_client,
                 ai_provider=HostedAIProvider(),
+                domains=domains,
                 requirement=input.requirement,
                 start_url=application.url,
                 max_turns=input.max_turns or _EXPLORE_MAX_TURNS,
@@ -432,12 +454,16 @@ async def live_heal_activity(input: LiveHealActivityInput) -> LiveHealActivityRe
         f"{'; '.join(scenario.steps)}."
     )
 
+    domains, blocked = await asyncio.to_thread(_guard_scope_sync, application)
     storage_state_path = await bootstrap_storage_state(application)
     try:
-        async with PlaywrightMCPClient(storage_state_path=str(storage_state_path)) as mcp_client:
+        async with PlaywrightMCPClient(
+            storage_state_path=str(storage_state_path), blocked_origins=blocked
+        ) as mcp_client:
             live_flow = await run_exploration(
                 mcp_client=mcp_client,
                 ai_provider=HostedAIProvider(),
+                domains=domains,
                 requirement=goal,
                 # Same known-page fallback `execution_worker/activities.py`'s
                 # own live-inspection heal path already uses — heal a step

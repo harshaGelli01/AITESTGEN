@@ -16,9 +16,11 @@ from collections import deque
 from collections.abc import Callable
 from typing import TypedDict
 
+from ai_guard.check import check_untrusted
 from ai_provider import AIProvider
 from langgraph.graph import END, StateGraph
 
+from generation_worker.live_exploration import guard
 from generation_worker.live_exploration.live_flow import (
     LiveFlowModel,
     LiveFlowStep,
@@ -194,6 +196,7 @@ async def run_exploration(
     heartbeat: Callable[[], None] | None = None,
     settle_retries: int = 3,
     settle_delay_seconds: float = 0.4,
+    domains: list[str] | None = None,
 ) -> LiveFlowModel:
     live_flow = LiveFlowModel(requirement=requirement)
     history: list[dict] = []
@@ -214,6 +217,14 @@ async def run_exploration(
         if heartbeat:
             heartbeat()
         snapshot = await mcp_client.call_tool("browser_snapshot", {})
+        # AI guard: page text that tries to instruct the AI is removed before
+        # the model (or the locator inventory) ever reads this snapshot.
+        snapshot, findings = await asyncio.to_thread(check_untrusted, snapshot)
+        if findings:
+            logger.warning(
+                "live-exploration: removed text that tries to instruct the AI: %s",
+                [" ".join(f.phrase.split())[:120] for f in findings][:5],
+            )
         state["last_snapshot"] = snapshot
         page_url = _extract_url(snapshot)
         # `[FIXED]` Used to sweep once per distinct URL and never again — but
@@ -393,6 +404,25 @@ async def run_exploration(
                 context = extract_snapshot_context(state["last_snapshot"], tool_args["ref"])
                 if context:
                     locator_candidate["context"] = context
+
+        # AI guard: only allowed tools, addresses inside the application, and
+        # no destructive click the request didn't ask for. A refused action
+        # is not run; the history tells the model why.
+        target = (
+            find_snapshot_node(state["last_snapshot"], tool_args["ref"])
+            if "ref" in tool_args
+            else None
+        )
+        label = (target or {}).get("name") or str(tool_args.get("element") or "")
+        refused = guard.refusal(
+            tool_name, tool_args, label=label, requirement=requirement, domains=domains
+        )
+        if refused:
+            logger.warning("live-exploration turn %d: %s", state["turn"], refused)
+            history.append(
+                {"tool_name": None, "tool_args": {}, "rationale": refused, "semantic_target": None}
+            )
+            return state
 
         pre_action_snapshot = state["last_snapshot"]
         started = time.monotonic()

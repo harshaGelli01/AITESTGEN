@@ -3,7 +3,9 @@ signs in, reads what's on screen, and notices health problems (crashes,
 server errors, background errors, slow loads) while it goes."""
 
 import asyncio
+import contextlib
 import json
+import logging
 import re
 import time
 from dataclasses import dataclass, field
@@ -21,6 +23,7 @@ from playwright.async_api import (
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
+from explorer_worker.screen_guard import clear_guard, guard_screen
 from explorer_worker.sense import (
     CONTINUE_LIKE,
     RESUME_LABEL,
@@ -227,9 +230,11 @@ _INVENTORY_JS = r"""
     return el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('name') || '';
   };
   const links = [];
+  // Inside a dialog: a bare "Yes"/"OK" there confirms whatever opened it.
+  const inDialog = (el) => !!el.closest('[role=dialog], [role=alertdialog], dialog');
   for (const a of document.querySelectorAll('a[href]')) {
     if (!visible(a)) continue;
-    links.push({ text: text(a), href: a.href });
+    links.push({ text: text(a), href: a.href, in_dialog: inDialog(a) });
     if (links.length >= 150) break;
   }
   const navSel = 'nav a, nav button, aside a, aside button, header a, header button, [role=menuitem], [role=tab], [role=link], [role=treeitem], .nav-item, .menu-item, li > a';
@@ -238,7 +243,7 @@ _INVENTORY_JS = r"""
     const t = text(el); if (!t || seen.has(t) || !visible(el)) continue;
     seen.add(t);
     const href = el.tagName === 'A' ? el.href : null;
-    nav_items.push({ text: t, role: el.getAttribute('role') || (el.tagName === 'A' ? 'link' : el.tagName === 'BUTTON' ? 'button' : 'generic'), href });
+    nav_items.push({ text: t, role: el.getAttribute('role') || (el.tagName === 'A' ? 'link' : el.tagName === 'BUTTON' ? 'button' : 'generic'), href, in_dialog: inDialog(el) });
     if (nav_items.length >= 80) break;
   }
   const buttons = [];
@@ -666,6 +671,9 @@ class Eyes:
         self._context = await self._browser.new_context(
             viewport=VIEWPORT,
             storage_state=storage_state,  # pyright: ignore[reportArgumentType]
+            # ponytail: certificate errors ignored for every app — test
+            # environments often use self-signed certificates. A per-app
+            # "trust this certificate" setting is the stricter version.
             ignore_https_errors=True,
             record_video_dir=record_dir,
             record_video_size=VIEWPORT if record_dir else None,
@@ -1262,7 +1270,20 @@ class Eyes:
         inventory["loading"] = await self.loading_now()
         # Fields that share a name, told apart by their caption.
         inventory["same_named_fields"] = same_named_fields(await self.marks())
-        shot = await self.page.screenshot(type="jpeg", quality=70)
+        # AI guard: text that tries to instruct the AI is covered for the
+        # screenshot and removed from everything Explorer reads.
+        try:
+            try:
+                inventory["guard"] = await guard_screen(self.page, inventory)
+            except Exception:  # noqa: BLE001 — the guard must never stop a look
+                logging.getLogger(__name__).warning("screen guard failed", exc_info=True)
+                inventory["guard"] = {"masked": 0, "hidden": []}
+                with contextlib.suppress(PlaywrightError):
+                    await clear_guard(self.page)
+            shot = await self.page.screenshot(type="jpeg", quality=70)
+        finally:
+            with contextlib.suppress(PlaywrightError):
+                await clear_guard(self.page)
         signals, self._pending = self._pending, []
         if status is not None and status >= 400:
             kind, severity = (

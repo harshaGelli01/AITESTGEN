@@ -14,6 +14,7 @@ dependencies = [
     "psycopg[binary]>=3.2",
     "httpx>=0.28",
     "playwright>=1.57",
+    "ai-guard",
 ]
 
 [dependency-groups]
@@ -28,6 +29,7 @@ workflows = { workspace = true }
 domain = { workspace = true }
 secrets-client = { workspace = true }
 object-store = { workspace = true }
+ai-guard = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

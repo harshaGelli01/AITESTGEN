@@ -75,7 +75,14 @@ from generation_worker.activities import (
 from generation_worker.typecheck import assertion_changes, typecheck_playwright_code
 from mailer import FRONTEND_BASE_URL, send_email, smtp_configured
 from object_store import ObjectStore
-from playwright_typecheck import RunCancelled, kill_scope, run_process, run_process_sync, safe_env
+from playwright_typecheck import (
+    RunCancelled,
+    check_test_code,
+    kill_scope,
+    run_process,
+    run_process_sync,
+    safe_env,
+)
 from secrets_client.vault_client import SecretRef, VaultSecretsClient
 from sqlalchemy import or_, update
 from sqlmodel import Session, select
@@ -1160,6 +1167,28 @@ async def _run_playwright_test(
     reporter schema (multiple retries per test, richer attachment
     metadata) — revisit if a real run surfaces a shape this doesn't handle.
     """
+    # AI guard: every run of every spec (Explorer's, recorded, generated,
+    # healed or edited) passes here. Code that reaches into the worker is
+    # never started; the result says why.
+    spec_file = project_dir / spec_path
+    if spec_file.is_file():
+        guard_errors = await asyncio.to_thread(check_test_code, spec_file.read_text("utf-8"))
+        if guard_errors:
+            logger.warning(
+                "ExecuteTestActivity: test_result_id=%s refused by the AI guard: %s",
+                test_result_id,
+                guard_errors,
+            )
+            return {
+                "status": "blocked",
+                "blocked_reason": "; ".join(guard_errors)[:1000],
+                "duration_ms": 0,
+                "error_message": None,
+                "stack_trace": None,
+                "console_output": None,
+                "artifact_paths": [],
+                "allure_attempt": None,
+            }
     output_dir = f"test-results/{test_result_id}"
     # Every invocation — first run, auth-refresh rerun, infra retry, heal
     # rerun — gets its own Allure results folder, so the report can use

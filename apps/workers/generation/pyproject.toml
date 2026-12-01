@@ -8,6 +8,7 @@ dependencies = [
     "workflows",
     "domain",
     "ai-provider",
+    "ai-guard",
     "safety-classifier",
     "sqlmodel>=0.0.24",
     "psycopg[binary]>=3.2",
@@ -29,6 +30,7 @@ dev = [
 workflows = { workspace = true }
 domain = { workspace = true }
 ai-provider = { workspace = true }
+ai-guard = { workspace = true }
 safety-classifier = { workspace = true }
 discovery-worker = { workspace = true }
 secrets-client = { workspace = true }

@@ -19,6 +19,7 @@ members = [
     "packages/locator_capture",
     "packages/playwright_typecheck",
     "packages/explorer_core",
+    "packages/ai_guard",
 ]
 
 [dependency-groups]

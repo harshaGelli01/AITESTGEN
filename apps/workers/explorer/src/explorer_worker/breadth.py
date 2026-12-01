@@ -194,6 +194,8 @@ async def _unlinked_pages(
     scripts = [s for s in scripts if s.startswith(origin)][:15]
     cookies = {c.get("name", ""): c.get("value", "") for c in await page.context.cookies()}
     routes: set[str] = set()
+    # ponytail: verify=False for the same reason as the browser's
+    # ignore_https_errors (self-signed test environments).
     async with httpx.AsyncClient(timeout=30, cookies=cookies, verify=False) as client:
         for src in scripts:
             try:

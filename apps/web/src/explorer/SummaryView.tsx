@@ -41,6 +41,8 @@ export function SummaryView({
   const [busy, setBusy] = useState<'save' | 'confirm' | null>(null)
   // Confirm pressed with a question still open: say why nothing happened.
   const [confirmBlocked, setConfirmBlocked] = useState(false)
+  // Why the last change wasn't saved (e.g. the AI guard refused its text).
+  const [saveError, setSaveError] = useState<string | null>(null)
   const questionsRef = useRef<HTMLDivElement>(null)
   const editable = useCanEdit() && run.status === 'awaiting_confirmation'
 
@@ -50,11 +52,21 @@ export function SummaryView({
 
   const set = <K extends keyof AppBrief>(key: K, value: AppBrief[K]) => setDraft((d) => ({ ...d, [key]: value }))
 
+  const persist = async (next: AppBrief): Promise<boolean> => {
+    setSaveError(null)
+    try {
+      await onSave(next)
+      return true
+    } catch (err) {
+      setSaveError(err instanceof Error && err.message ? err.message : 'Could not save the App Summary')
+      return false
+    }
+  }
+
   const save = async (next: AppBrief = draft) => {
     setBusy('save')
     try {
-      await onSave(next)
-      setEditing(false)
+      if (await persist(next)) setEditing(false)
     } finally {
       setBusy(null)
     }
@@ -65,7 +77,7 @@ export function SummaryView({
     questions[index] = { ...questions[index], answer: option }
     const next = { ...draft, questions_for_you: questions }
     setDraft(next)
-    if (!editing && editable) await onSave(next)
+    if (!editing && editable) await persist(next)
   }
 
   if (!run.brief) {
@@ -92,6 +104,11 @@ export function SummaryView({
           <div>
             {run.brief_confirmed_at ? <Pill tone="ok" icon={faCircleCheck}>Confirmed by you</Pill> : run.status === 'expired' ? <Pill tone="neutral">Expired: not confirmed in time</Pill> : <Pill tone="warn">Waiting for your review</Pill>}
           </div>
+          {saveError && (
+            <div role="alert" style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--danger)' }}>
+              {saveError}
+            </div>
+          )}
           {editing ? (
             <>
               <input aria-label="Application name" placeholder="Enter the application name" value={b.app_name ?? ''} onChange={(e) => set('app_name', e.target.value)} style={{ ...inputStyle, fontSize: 18, fontWeight: 600 }} />
@@ -168,7 +185,7 @@ export function SummaryView({
                 rows={2}
                 value={b.focus ?? ''}
                 onChange={(e) => set('focus', e.target.value)}
-                onBlur={() => { if (!editing && (b.focus ?? '') !== (run.brief?.focus ?? '')) void onSave(draft) }}
+                onBlur={() => { if (!editing && (b.focus ?? '') !== (run.brief?.focus ?? '')) void persist(draft) }}
                 placeholder="Describe what Explorer should focus on, or leave empty to cover the whole app"
                 style={{ ...inputStyle, resize: 'vertical' }}
               />
@@ -180,7 +197,7 @@ export function SummaryView({
                 onChange={(names) => {
                   const next = { ...draft, skip_screens: names }
                   setDraft(next)
-                  if (!editing) void onSave(next)
+                  if (!editing) void persist(next)
                 }}
               />
             )}

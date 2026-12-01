@@ -267,6 +267,19 @@ def _is_link(item: dict[str, Any], here: str) -> bool:
     return bool(href) and not href.lower().startswith("javascript") and url_pattern(href) != here
 
 
+_BARE_CONFIRMATION = re.compile(
+    r"^\s*(yes|ok|okay|confirm|continue|proceed|i agree|agree)\s*[.!]?\s*$", re.I
+)
+
+
+def is_bare_confirmation(item: dict[str, Any]) -> bool:
+    """A dialog's bare "Yes"/"OK"/"Continue": pressing it confirms whatever
+    opened the dialog (often a delete), so Explorer never presses it while
+    only looking around."""
+    text = str(item.get("text") or "")
+    return bool(item.get("in_dialog")) and bool(_BARE_CONFIRMATION.match(text))
+
+
 async def _menu_leads(
     eyes: Eyes, start_url: str, seen_patterns: set[str], leads: list[Lead]
 ) -> list[Lead]:
@@ -282,7 +295,10 @@ async def _menu_leads(
         {
             plain_label(i["text"]): i
             for i in reversed(first)
-            if i.get("text") and not _is_link(i, here) and not is_risky_label(i["text"])
+            if i.get("text")
+            and not _is_link(i, here)
+            and not is_risky_label(i["text"])
+            and not is_bare_confirmation(i)
         }.values()
     )[::-1][:MENU_GROUPS]
     found: list[Lead] = []
@@ -320,6 +336,8 @@ async def _menu_leads(
         for item in now:
             text = _readable(item.get("text") or "")
             if not text or plain_label(text) in seen or is_risky_label(text):
+                continue
+            if is_bare_confirmation(item):
                 continue
             seen.add(plain_label(text))
             href = item.get("href") if _is_link(item, here) else None
@@ -402,7 +420,9 @@ def _collect_leads(
             # `href="#"` / `#anchor` on this same page: a JS-driven button
             # (opens a dialog, a panel) — it only works by clicking.
             href = None
-        if is_risky_link(label, href) if href else is_risky_label(label):
+        if (is_risky_link(label, href) if href else is_risky_label(label)) or is_bare_confirmation(
+            item
+        ):
             return
         if href:
             if (

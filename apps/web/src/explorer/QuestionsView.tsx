@@ -295,6 +295,20 @@ export function KnowledgePanel({ applicationId }: { applicationId: string }) {
     await explorerApi.deleteKnowledge(id)
     await load()
   }
+  const addFact = async () => {
+    if (!fact.trim()) return
+    setBusy('fact')
+    setError(null)
+    try {
+      await explorerApi.addFact(applicationId, fact.trim())
+      setFact('')
+      await load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not add the fact')
+    } finally {
+      setBusy(null)
+    }
+  }
   const upload = async (file: File | undefined) => {
     if (!file) return
     setBusy('doc')
@@ -409,16 +423,8 @@ export function KnowledgePanel({ applicationId }: { applicationId: string }) {
             placeholder="Add a fact or test data, then press Enter"
             value={fact}
             onChange={(e) => setFact(e.target.value)}
-            onKeyDown={async (e) => {
-              if (e.key !== 'Enter' || !fact.trim()) return
-              setBusy('fact')
-              try {
-                await explorerApi.addFact(applicationId, fact.trim())
-                setFact('')
-                await load()
-              } finally {
-                setBusy(null)
-              }
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void addFact()
             }}
             style={{ flex: 1, fontFamily: 'inherit', fontSize: 13, padding: '8px 10px' }}
           />
@@ -427,16 +433,7 @@ export function KnowledgePanel({ applicationId }: { applicationId: string }) {
             aria-label="Add"
             className="button-secondary"
             disabled={!fact.trim() || busy !== null}
-            onClick={async () => {
-              setBusy('fact')
-              try {
-                await explorerApi.addFact(applicationId, fact.trim())
-                setFact('')
-                await load()
-              } finally {
-                setBusy(null)
-              }
-            }}
+            onClick={() => void addFact()}
           >
             {busy === 'fact' ? <LoadingDots label="Adding" /> : <FontAwesomeIcon icon={faPlus} />}
           </button>

@@ -9,6 +9,8 @@ from datetime import datetime
 from typing import Any
 from urllib.parse import urlsplit
 
+from ai_guard.rules import drop_secret_questions
+
 from explorer_worker.llm import FAST_MODEL, THINKING_MODEL, ask_json
 
 STANCE = """You are Vantage Explorer, a senior QA engineer studying a business web \
@@ -199,7 +201,11 @@ async def summarize(
         "Choices seen while walking through tasks that probably change the path: "
         f"{json.dumps(branches or [], ensure_ascii=False)[:8000]}"
     )
-    return await ask_json(_SUMMARY_SYSTEM, user, model=THINKING_MODEL)
+    summary = await ask_json(_SUMMARY_SYSTEM, user, model=THINKING_MODEL)
+    # AI guard: the App Summary never asks the user for a password or code.
+    if isinstance(summary.get("questions_for_you"), list):
+        summary["questions_for_you"] = drop_secret_questions(summary["questions_for_you"])
+    return summary
 
 
 _STEP_SYSTEM = (
